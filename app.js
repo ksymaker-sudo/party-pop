@@ -1,0 +1,294 @@
+const $=q=>document.querySelector(q),main=$('main'),modal=$('dialog'),statusEl=$('#status')
+let session=JSON.parse(sessionStorage.popRoom||'null'),state,timer,busy=false,local={},filter='전체',choosing=false,epoch=0
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(t,f,c='',disabled=false)=>`<button type="button" class="${c}" onclick="${f}" ${disabled?'disabled':''}>${t}</button>`
+function warn(t){let a=modal.open&&$('#err')?$('#err'):$('aside');a.textContent=t;a.hidden=false;clearTimeout(timer);timer=setTimeout(()=>a.hidden=true,3000)}
+const baseURL=new URL('./',location.href).href
+async function call(data){
+ if(window.partyLink)return window.partyLink.request({...session,seq:state?.seq,...data})
+ let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,seq:state?.seq,...data}),signal:AbortSignal.timeout(6000)})
+ let j=await res.json();if(j.error)throw Error(j.error);return j
+}
+function art(i){
+ let bg=['#d1baff','#96b7ff','#ffad93','#ffdb69','#9ee0cc','#ffbcd6','#acdaff','#cdbeff','#ff947e','#d4ed87','#a5eadb','#ffd695','#ffaccc','#aeabfc','#ffa28f','#c5f68e','#80caff','#ffe47e','#9af1ff','#b5a6ff'][i]
+ let icon=[
+ '<path fill="#fbf7eb" d="M54 75Q56 33 104 38T152 75L164 122L145 111Q127 139 104 114Q83 138 66 112L44 122Z"/><path fill="#28243d" d="M64 67Q102 74 142 62Q142 99 105 86Q69 104 64 67"/>',
+ '<circle cx="104" cy="86" r="46" fill="#39374b"/><path fill="#fff" d="M65 74L96 82Q84 108 65 74M141 74L111 82Q123 108 141 74"/><path fill="#292439" d="M44 63L62 53L79 21L104 29L130 23L144 53L164 63Z"/><path stroke="#fa799b" stroke-width="8" d="M69 49H138"/><path fill="#ff759c" d="M85 120L103 128L123 120V138L103 132L85 138Z"/>',
+ '<circle cx="86" cy="61" r="40" fill="#fff"/><circle cx="86" cy="61" r="29" fill="#fa586b"/><path fill="#fff6d9" d="M92 125L63 98Q58 83 76 87L87 93L76 57Q75 42 89 48L104 75Q113 65 121 75Q131 66 140 79Q160 76 155 107L146 130Z"/>',
+ '<rect x="51" y="39" width="107" height="91" rx="16" fill="#75baae"/><rect x="62" y="50" width="82" height="68" rx="11" fill="#c1f3d2"/><circle cx="103" cy="84" r="23" fill="#ffc346"/><path d="M103 69V99M88 84H118"/><circle cx="147" cy="40" r="21" fill="#ffdb56"/><path d="M147 30V50"/>',
+ '<g fill="#fffbeb"><rect x="57" y="32" width="43" height="43" rx="10"/><rect x="107" y="32" width="43" height="43" rx="10" fill="#ae8afa"/><rect x="57" y="82" width="43" height="43" rx="10" fill="#ffae86"/><rect x="107" y="82" width="43" height="43" rx="10"/></g><path d="M69 53L77 62L91 45" fill="none"/>',
+ '<path fill="#fffcdf" d="M48 40H134V100H79L58 117V100H48Z"/><path fill="#967bff" d="M97 65H162V116H151V131L132 116H97Z"/><path d="M69 60V70M85 60V70M113 88H144"/>',
+ '<path d="M104 25V50M92 22H116M133 52L145 40" stroke-width="10"/><circle cx="104" cy="86" r="48" fill="#ff887d"/><circle cx="104" cy="86" r="37" fill="#fffde9"/><path d="M104 60V86L124 96"/>',
+ '<circle cx="103" cy="61" r="37" fill="#ff7878"/><circle cx="80" cy="96" r="36" fill="#ffdc56"/><circle cx="128" cy="96" r="36" fill="#62bfea"/>',
+ '<circle cx="100" cy="89" r="45" fill="#35324a"/><path fill="none" d="M111 45Q115 12 144 34"/><path fill="#ffed6c" d="M134 32L145 28L150 10L157 27L174 30L160 40L160 54L147 43L134 49Z"/>',
+ '<path fill="#ffdc45" d="M100 19L55 91H98L87 137L157 59H116L139 19Z"/>'][i]
+ if(i>=10)icon='<text x="105" y="109" font-size="82" stroke="none" fill="#252139" text-anchor="middle">'+['🍉','🧱','💞','👟','💓','🎙️','🧠','🏅','🥤','🌠'][i-10]+'</text>'
+ return `<div class="art" style="--bg:${bg}"><svg viewBox="0 0 210 150" fill="none" stroke="#201f30" stroke-linejoin="round" stroke-linecap="round" stroke-width="4"><g transform="rotate(${i%2?6:-6} 105 75)"><ellipse cx="104" cy="133" rx="56" ry="5" fill="#201f30" opacity=".13" stroke="none"/>${icon}${[0,7,8].includes(i)?`<path stroke="white" stroke-width="6" d="M90 77v6M114 77v6"/>`:''}<path d="M29 85v16M21 93h16M180 63v10M175 68h10"/><path fill="white" d="M163 101L168 111L178 116L168 120L163 131L159 120L149 116L159 111Z"/></g></svg><small>${Object.values(games)[i][2]}–12명</small></div>`
+}
+const order=['quip','taste','slash','mafia','fizz','shoe','tower','liar','balance','pick','mind','sync','tap','bomb','color','memory','react','minor','vault','clock']
+function home(){
+ main.className=''
+ main.innerHTML=`${!choosing&&sessionStorage.resumeRoom?btn('이전 게임 복귀','resume()','primary wide'):''}<div class="hero box"><div><h1>${choosing?'다음 게임은?':'오늘 뭐 할까?'}</h1><p>${choosing?'현재 멤버와 함께할 게임을 골라요.':'친구와 한 판, 짝꿍과 한 팀. 20가지 게임을 골라 보세요.'}</p></div>${choosing?btn('대기실 복귀','choosing=false;render()'):`<form id="join"><input name="code" inputmode="numeric" placeholder="방 코드 5자리" pattern="[0-9]{5}" maxlength="5" required><button class="primary">참여·관전 ↗</button></form>`}</div><div class="filters">${['전체','예능','커플·짝꿍','모션','심리전','피지컬','운','두뇌','감각','순발력'].map(t=>btn(t,`filter='${t}';home()`,filter===t?'dark':'')).join('')}</div><div class="grid">${order.map(k=>[k,games[k],Object.keys(games).indexOf(k)]).map(([k,[name,cat,min,desc],i])=>filter==='전체'||cat===filter?`<button class="card" onclick="choose('${k}')">${art(i)}<div class="desc"><small>${cat}</small><div class="row"><b>${name}</b><span>↗</span></div><p>${desc}</p></div></button>`:'').join('')}</div>`
+ if(window.partyLink&& !choosing)$('.hero p').textContent='20가지 게임 · 방장 화면을 켜 두세요. 인터넷으로 기기끼리 연결해요.'
+ if(!choosing)$('#join').onsubmit=e=>{e.preventDefault();enter('',e.target.elements.code.value)}
+}
+function choose(k){if(!choosing)return enter(k);choosing=false;send('set',null,{game:k,time:state.time,cat:state.cat})}
+function enter(game,code){
+ modal.innerHTML=`<form><h2>${game?games[game][0]:'방 '+esc(code)}</h2><p>${game?games[game][4]:'친구들에게 보여줄 이름을 정하세요.'}</p><input name="nick" required maxlength="12" placeholder="닉네임" value="${esc('')}">${game?'':'<label class="check"><input type="checkbox" name="watch"> 관전으로 입장 · TV / 친구</label>'}<div id="err"></div><button class="primary">${game?'방 만들기':'참여하기'}</button>${btn('취소','modal.close()')}</form>`
+ modal.showModal();modal.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();let name=e.target.elements.nick.value;$('#err').textContent='연결 중…';e.target.querySelector('button').disabled=true
+ try{session=await call({op:game?'create':'join',game,code,name,watch:!!e.target.elements.watch?.checked});sessionStorage.popRoom=JSON.stringify(session);modal.close();main.innerHTML='<div class="box">방에 연결 중…</div>';armBack();poll()}catch(e){warn(e.message)}finally{modal.querySelector('button').disabled=false}
+ }
+}
+let offline=false,armed=false,fetching=false,serial=0,current=0,exitPending=false,previousBeat,until=0,lastKey
+function armBack(){
+ if(armed)return
+ armed=true
+ if(!history.state?.party){history.replaceState(null,'',location.pathname);history.pushState({party:1},'',location.pathname)}
+}
+function leavePrompt(){
+ if(!session)return
+ if(modal.open)return modal.close()
+ if(choosing){choosing=false;return render()}
+ if(offline&&!window.partyLink?.isHost()){modal.innerHTML='<h2>연결이 끊겼어요</h2>'+btn('재연결 기다리기','modal.close()','primary')+btn('메인으로 나가기','reset()');return modal.showModal()}
+ let serverHost=window.partyLink?.isHost()
+ let active=state&&!['lobby','result'].includes(state.s)&&!state.watch
+ let host=state?.host===state?.me
+ modal.innerHTML=`<h2>${serverHost?'모두의 방을 닫을까요?':active?'게임에서 나갈까요?':'방에서 나갈까요?'}</h2><p>${serverHost?'방장이 나가면 친구들의 게임도 종료돼요.':active?'다른 친구들은 계속 플레이해요. 이 탭에서 돌아올 수 있어요.':'이 방의 내 참가 기록은 복구되지 않아요.'}</p>${btn('계속하기','modal.close()','primary')}${btn(serverHost?'방 닫기':active?'잠시 나가기':'방 나가기',"exitRoom()")}${active&&host?btn('모두 대기실로 이동',"modal.close();send('stop')",'dark'):''}<div id="err"></div>`
+ modal.showModal()
+}
+function exitRoom(){if(offline&&!window.partyLink?.isHost())return reset();exitPending=true;if(!busy)send('leave')}
+window.addEventListener('popstate',()=>{
+ if(!session)return
+ history.pushState({party:1},'',location.pathname)
+ leavePrompt()
+})
+window.addEventListener('beforeunload',e=>{
+ if(session){e.preventDefault();e.returnValue=true}
+})
+function reset(park=false){
+ if(window.partyLink?.isHost())sessionStorage.removeItem('popHost')
+ if(park)sessionStorage.resumeRoom=JSON.stringify(session)
+ session=null;state=null;epoch++;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('gameInput');history.replaceState(null,'',location.pathname);location.reload()
+}
+function resume(){
+ session=JSON.parse(sessionStorage.resumeRoom);sessionStorage.removeItem('resumeRoom')
+ sessionStorage.popRoom=JSON.stringify(session);armBack();poll()
+}
+function update(j,idx){
+ if(!session||exitPending||idx<current||state&&j.seq<state.seq)return
+ current=idx;offline=false
+ if(j.expired)return reset()
+ if(state?.game!==j.game){modeSet('swipe');origin=null}
+ let changed=!state||j.seq!==state.seq
+ if(changed){
+ if(['lobby','result','closing'].includes(j.s))sessionStorage.removeItem('gameInput')
+ local={n:0,arr:[],begin:performance.now(),draft:'',index:0,points:0}
+ if(streams.includes(j.s)){
+ let me=j.ps.find(p=>p.id===j.me)
+ local.n=me?.score||0
+ if(j.s!=='tap'&&!j.watch){
+ let saved=JSON.parse(sessionStorage.gameInput||'null')
+ if(saved?.key===j.code+'-'+j.seq){
+ local.arr=saved.arr
+ if(motion.includes(j.s))calcMoves(j)
+ }
+ }
+ }
+ if(['result','ready','role','lobby'].includes(j.s)&&modal.open)modal.close()
+ }
+ until=performance.now()+(j.left||0)
+ let key=JSON.stringify({...j,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
+ let repaint=changed||key!==lastKey;lastKey=key
+ state=j
+ statusEl.textContent=(j.watch?'관전 ':'방 ')+j.code+' · '+j.ps.length+'명'
+ if(choosing&&j.host!==j.me)choosing=false
+ if(!choosing&&repaint)render()
+ if(streams.includes(j.s)&&!choosing)liveBars()
+ ticker()
+ if(changed){
+ window.scrollTo(0,0)
+ if(j.s==='result'){fx('result');burst($('main h2'),42)}
+ else if(['tap','color','react','clock','sync','slash','tower'].includes(j.s))fx('start')
+ else if(j.s==='bomb'&&j.d.holder===j.me)fx('bad')
+ }
+}
+function ticker(){
+ if(!state||state.left===null)return
+ if(sensorGames.includes(state.s)&&!state.watch)beatFrame()
+ let t=Math.ceil(Math.max(0,until-performance.now())/1000),time=$('#time')
+ if(time)time.textContent=t+'초'
+ let count=$('#count')
+ if(count&&count.textContent!==String(t)){count.textContent=String(t);count.animate?.([{transform:'scale(1.45)'},{transform:'scale(1)'}],{duration:400})}
+ if(t>0&&t<=3&&time&&previousBeat!==state.seq+'-'+t){fx('tick');previousBeat=state.seq+'-'+t}
+}
+setInterval(ticker,100)
+async function poll(){
+ if(!session||fetching||exitPending)return
+ fetching=true
+ let idx=++serial
+ try{update(await call({op:'get'}),idx)}
+ catch{if(current<idx){offline=true;statusEl.textContent='재연결 중…';if(!state)main.innerHTML=btn('연결 취소 · 홈으로','reset()')}}
+ finally{fetching=false;setTimeout(poll,['ready','wait','count','react','bomb','show','closing',...streams].includes(state?.s)?105:430)}
+}
+async function send(op,x,opts={}){
+ if(busy||!session)return
+ busy=true
+ let idx=++serial
+ try{
+ let j=await call({op,x,...opts})
+ if(op==='leave')return reset(!j.watch&&!['lobby','result'].includes(j.s))
+ update(j,idx)
+ }catch(e){warn(e.message);if(op==='leave'){exitPending=false;offline=true;poll()}}
+ finally{busy=false;if(exitPending&&op!=='leave')send('leave')}
+}
+const play=x=>send('play',x)
+let uploading=false
+async function flush(){
+ if(!state||uploading||!streams.includes(state.s)||state.watch||!session)return
+ let p=state.ps.find(p=>p.id===state.me),x=state.s==='tap'?local.n:local.arr
+ if(typeof x==='number'?x<=p.score:x.length<=state.answered)return
+ uploading=true
+ let idx=++serial
+ try{update(await call({op:'play',x}),idx)}catch{}finally{uploading=false}
+}
+setInterval(flush,85)
+function saveInput(){try{sessionStorage.gameInput=JSON.stringify({key:state.code+'-'+state.seq,arr:local.arr})}catch{}}
+function hit(){
+ if(state.s!=='tap'||local.n>=500||performance.now()>until)return
+ local.n++;$('#hit').textContent=local.n;fx('tap')
+ $('#hit').animate?.([{transform:'scale(1.3)'},{transform:'scale(1)'}],{duration:110})
+ if(local.n%20===0)burst($('#hit'),8)
+}
+function color(i){
+ let q=state.d.quiz[local.arr.length];if(!q||performance.now()>until)return
+ fx(q[q[2]]===i?'ok':'bad');local.arr.push(i);saveInput();render()
+}
+function calcMoves(j){
+ local.index=0;local.points=0
+ for(let z of local.arr){
+ if(j.d.path[local.index]===z){local.index++;local.points+=j.s==='slash'?2:1+(local.index%6===0?3:0)}
+ else local.points--
+ }
+}
+function moveDir(i){
+ if(!state||state.watch||!motion.includes(state.s)||modal.open||document.hidden||performance.now()-lastMove<115||performance.now()>until||local.arr.length>=150)return
+ if(state.s==='tower'&&i>1)return
+ lastMove=performance.now()
+ let good=state.d.path[local.index]===i
+ local.arr.push(i);saveInput();calcMoves(state);fx(good?'ok':'bad')
+ let el=$('#stage')
+ if(!el)return
+ el.innerHTML=motionArt()
+ if(good){burst(el,local.index%6?6:15)}
+ el.animate?.(good?[{transform:'translateY(-9px)'},{transform:'none'}]:[{transform:'translateX(9px)'},{transform:'translateX(-9px)'},{transform:'none'}],{duration:180})
+}
+function motionArt(){
+ let a=['←','→','↑','↓'],k=local.index,path=state.d.path,tower=state.s==='tower'
+ return `<b>${local.points}점 · ${k}개 성공</b>${tower?`<div class="stack">${path.slice(k,k+6-k%6).map((x,i)=>`<div style="--i:${i}">${a[x]}</div>`).join('')}</div>`:`<div class="fruit">${['🍉','🍊','🍏','🍋','🍑','🥝'][k%6]}<b>${a[path[k]]}</b></div>`}<small>다음　${a[path[k+1]]}　${a[path[k+2]]}　${a[path[k+3]]}</small>`
+}
+function liveBars(){
+ let el=$('#bars');if(!el)return
+ let ps=[...state.ps].sort((x,y)=>y.score-x.score),max=Math.max(10,ps[0].score)
+ if(el.children.length!==ps.length)el.innerHTML=ps.map(p=>`<div id="r${p.id}"><b>${esc(p.name)}</b><span><i></i></span><b></b></div>`).join('')
+ ps.forEach((p,i)=>{
+ let row=$('#r'+p.id)
+ if(!row)return
+ row.style.order=i;row.querySelector('i').style.width=Math.max(1,p.score/max*100)+'%';row.lastChild.textContent=p.score
+ })
+}
+function invite(){
+ let url=baseURL+'?room='+state.code
+ if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>warn('초대 링크를 복사했어요')).catch(()=>prompt('초대 링크',url))
+ else prompt('초대 링크를 복사하세요',url)
+}
+function tiles(shown,selected=[]){return `<div class="tiles">${Array.from({length:16},(_,i)=>btn('',`tile(${i})`,(shown||selected).includes(i)?'on':'',!!shown)).join('')}</div>`}
+function tile(i){let a=local.arr;if(a.includes(i))a.splice(a.indexOf(i),1);else if(a.length<state.d.count)a.push(i);render()}
+function reveal(){local.open=!local.open;render()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&local.open)reveal()})
+function render(){
+ let {s,d,ps,me,game,host,submitted,log,cat,time,day,round,tie}=state,g=games[game],mine=ps.find(p=>p.id===me)||{},admin=host===me,n=ps.length,m=Math.floor((n+1)/4),over=s==='result',lobby=s==='lobby',find=id=>esc(ps.find(p=>p.id===id)?.name||''),live=ps.filter(p=>!p.dead)
+ main.className='panel'
+ let people=()=>`<div class="wrap">${ps.map(p=>`<div class="chip ${p.dead?'muted':''} ${p.id===me?'on':''}">${p.id===host?'♛ ':''}${esc(p.name)}${p.id===me?' (나)':''}${p.dead?' ×':''}${!p.online?' · 오프라인':''}${!p.online&&admin&&lobby?btn('제외',`send('remove','${p.id}')`):''}${p.star?' ★'+p.star:''}${s==='tap'?' · '+p.score:''}</div>`).join('')}</div>`
+ let settings=(k,arr,val)=>`<select ${admin?'':'disabled'} onchange="send('set',null,{game:state.game,cat:state.cat,time:state.time,${k}:${k==='time'?'+':''}this.value})">${arr.map(a=>`<option value="${a}" ${val===a?'selected':''}>${k==='time'?(a?'토론 '+a+'초':'무제한 토론 · 수동 개표'):a||'주제 랜덤'}</option>`).join('')}</select>`
+let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=btn('나가기','leavePrompt()','quiet'),disabled=odd||n<g[2]
+ let modeControls=()=>`<p id="mode">${motionText()}</p>${btn(mode==='swipe'?(window.isSecureContext?(game==='fizz'?'움직임 연결':'기울기 연결'):'화면 회전 사용'):'터치만 사용','sensor()','dark','checking'===mode).replace('<button','<button id="sensor"')}<p><small>두 손으로 잡고 작게 움직이세요. 크게 휘두르지 마세요.</small></p>`
+ let teams=()=>`<h3>짝꿍 정하기</h3>${d.teams.map(([a,b],i)=>`<div class="team"><b>${i+1}팀　${find(a)}</b> ♥ ${admin?`<select onchange="send('pair',['${a}',this.value])">${!b?'<option>짝 대기</option>':''}${ps.filter(p=>p.id!==a).map(p=>`<option value="${p.id}" ${p.id===b?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`:find(b)||'짝 대기'}</div>`).join('')}`
+ if(lobby){
+ main.innerHTML=`<div class="box"><div class="row"><b>${watch?'관전 중':'친구에게 방 코드 공유'}</b>${exit}</div><div class="big">${state.code}</div>${btn('초대 링크 복사','invite()')}</div><div class="box"><div class="row"><b>참가 ${n} / 12 · 관전 ${watchers}</b><small>${admin?'내가 방장':find(host)+' 방장'}</small></div>${people()}<hr><h2>${g[0]}</h2><p>${g[4]}</p>${game==='mafia'&&n>=4?`<b>마피아 ${m} · 경찰 1 · 의사 ${n>=5?1:0} · 시민 ${n-m-1-(n>=5?1:0)}</b>`:''}${game==='liar'?settings('cat',['','음식','동물','장소','물건'],cat):''}${['mafia','liar'].includes(game)?settings('time',[0,30,60,90,120],time):''}${paired?teams():''}${(motion.includes(game)||sensorGames.includes(game))&&!watch?modeControls():''}${admin?btn(n<g[2]?`${g[2]-n}명 더 필요해요`:odd?'짝수 인원으로 맞춰 주세요':'게임 시작',`send('start')`,'primary wide',disabled)+btn('다른 게임 선택','choosing=true;home()','wide'):`<p>방장이 시작하면 자동으로 넘어가요</p>`}</div>`
+ return
+ }
+ if(over){
+ let list=arr=>`<div class="rank">${arr.map((p,i)=>`<div class="${p.rank===1?'winner':''}" style="--i:${i}"><b>${p.rank===null?'—':p.rank+'위'}</b><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>`).join('')}</div>`
+ main.innerHTML=`<div class="box result"><div class="row"><b>ROUND ${round} · ${g[0]}</b>${exit}</div><h2>${esc(d.title)}</h2>${d.word?'제시어 · '+d.word:''}${game==='memory'?tiles(d.tiles):''}${game==='clock'?`목표 ${d.goal}초`:''}</div><div class="box"><h3>${paired?'이번 판 팀 순위':'이번 판 순위'}</h3>${list(d.ranks)}${admin?btn('한 판 더',`send('start')`,'primary wide',disabled)+btn('대기실 · 게임 변경',`send('stop')`,'wide'):'방장이 다음 판을 준비 중이에요'}<hr><h3>방 누적 순위 · 승리 횟수</h3>${list(d.board)}${log.length?'<hr>'+log.map(l=>`<p>${esc(l)}</p>`).join(''):''}</div>`
+ return
+ }
+ let secret=mine.role?btn(local.open?'역할 가리기':'내 역할 보기','reveal()','dark')+(local.open?`<div class="secret"><b>${mine.role} ${d.word||''}</b><br>${mine.role==='마피아'?'동료 · '+(ps.filter(p=>p.role==='마피아'&&p.id!==me).map(p=>esc(p.name)).join(', ')||'없음'):esc(mine.note||'')}</div>`:''):''
+ let choices=a=>`<div class="choices">${a.map(p=>btn(esc(p.name),`play('${p.id}')`)).join('')}</div>`
+ let title=t=>`<h2>${t}</h2>`, content=()=>{
+ if(s==='recap')return title('이번 결과')+d.recap.map(t=>'<p>'+esc(t)+'</p>').join('')
+ if(s==='review')return title('투표 종료')+d.count+'명 투표 · 방장의 개표를 기다려요'
+ if(s==='closing')return title('점수 집계 중…')
+ if(watch){
+ if(s==='judge')return title(d.question)+d.cards.map(c=>'<p>'+esc(c.text)+'</p>').join('')
+ if(s==='bomb')return title(find(d.holder)+' 💣')
+ if(s==='hint')return title(find(d.order[d.turn])+'님의 힌트')
+ if(s==='ready'||s==='count')return '<div id="count" class="big"></div>'+g[4]
+ return title(({role:'역할 확인 중',night:'밤이 되었습니다',talk:'자유 토론',vote:'투표 중',dusk:'해가 지고 있어요',guess:'최종 추측',show:'위치 기억 중'})[s]||d.question||g[0])+(streams.includes(s)?'실시간 순위':'관전 중 · '+(d.count!==undefined?d.count+'명 제출':''))
+ }
+ if(submitted)return title('제출 완료')+'다른 친구들을 기다리고 있어요'
+ if(mine.dead)return title('관전 중')+'이번 판에서는 탈락했어요'
+ switch(s){
+ case 'role':return title('나만 살짝 확인하세요')+btn('확인했어요','play(true)','primary wide')
+ case 'hint':return title(`${find(d.order[d.turn])}님의 힌트`)+`<p>${d.turn+1} / ${n} · 소리 내어 한마디로 설명하세요</p>`+(me===d.order[d.turn]?btn('설명 끝','play(true)','primary'):'')
+ case 'talk':return title('자유 토론')+'누가 수상한가요? 함께 이야기하세요.'
+ case 'vote':return title(tie?'동점자 재투표':'의심되는 사람을 골라요')+'동점이 반복되면 아무도 추방되지 않아요.'+choices(live.filter(p=>p.id!==me&&(!tie||tie.includes(p.id))))
+ case 'guess':return title('라이어의 마지막 기회')+(mine.role==='라이어'?`<input id="guess" maxlength="24" value="${esc(local.draft)}" oninput="local.draft=this.value" placeholder="제시어 입력">${btn('정답 제출',`play($('#guess').value)`)}`:'제시어를 추측하고 있어요')
+ case 'night':return title(day+'일 차 밤')+(local.open&&mine.role!=='시민'?({마피아:'대상 선택 · 최다 득표, 동률은 무작위',의사:'보호할 사람 선택',경찰:'조사할 사람 선택'}[mine.role]+choices(live.filter(p=>mine.role==='의사'||mine.role==='경찰'&&p.id!==me||mine.role==='마피아'&&p.role!=='마피아'))):'각자 휴대폰을 보세요. 역할을 열면 행동할 수 있어요.')
+ case 'dusk':return title('해가 지고 있어요')
+ case 'count':case 'ready':return '<div id="count" class="big"></div>'+(d.goal?title(d.goal+'초에 멈추세요'):g[4])
+ case 'bomb':return title(find(d.holder)+' 💣')+(d.holder===me?'빨리 보내세요!'+choices(ps.filter(p=>p.id!==me&&p.id!==d.prev)):'폭탄 이동 중…')
+ case 'show':return title('위치를 기억하세요')+tiles(d.tiles)
+ case 'memory':return title(`${d.count}개를 골라요`)+tiles(null,local.arr)+btn('제출','play(local.arr)','primary',local.arr.length!==d.count)
+ case 'tap':return `<button class="pad primary" onpointerdown="hit()" oncontextmenu="return false">연타! <span id="hit">${local.n}</span></button>`
+ case 'clock':case 'react':case 'wait':return btn(s==='wait'?'기다려요…':s==='react'?'지금!':d.goal+'초에 멈추기',s==='wait'?'play(0)':'play(Math.round(performance.now()-local.begin))','pad '+(s==='wait'?'dark':'primary'))
+ case 'minor':return title('소수파가 이겨요')+`<div class="choices">${d.pair.map((x,i)=>btn(x,`play(${i})`)).join('')}</div>`
+ case 'vault':return mine.bank?title(mine.score+'점 보관 완료'):title(`${d.level+1}단계 · ${d.cash}점`)+`<p>폭발 확률 ${d.risk}% · 시간 초과 시 자동 보관</p>`+btn('보관',`play('save')`)+btn(d.level===5?'2만 점 도전':'더 열기',`play('go')`,'primary')
+ case 'color':{
+ let colors=['빨강','파랑','초록','보라'],q=d.quiz[local.arr.length]
+ if(!q)return '제출 중'
+ return title(q[2]?'잉크 색을 골라요':'글자의 뜻을 골라요')+`<div class="big" style="color:${['#df2239','#134feb','#00854d','#981bc3'][q[1]]}">${colors[q[0]]}</div><div class="choices">${colors.map((t,i)=>btn(t,`color(${i})`)).join('')}</div>`
+ }
+ }}
+function extras(){
+ let team=d.teams?.find(t=>t.includes(me))
+ switch(s){
+ case 'balance':case 'fizz':return sensorStage()+modeControls()
+ case 'tower':case 'slash':return `<div class="stage" onpointerdown="dragStart(event)" onpointerup="dragEnd(event)" onpointercancel="gesture=null" oncontextmenu="return false"><div id="stage">${motionArt()}</div></div>${modeControls()}`
+ case 'sync':return title(`${d.goal}초에 동시에!`)+btn('♥',`play(Math.round(performance.now()-local.begin))`,'pad heart')
+ case 'taste':return title('나의 선택은?')+`<div class="choices">${d.question.split('/').map((t,i)=>btn(t,'play('+i+')')).join('')}</div>`
+ case 'shoe':return title(d.question+'?')+choices(team.map(id=>ps.find(p=>p.id===id)))
+ case 'pick':return title(d.question+'?')+choices(ps)
+ case 'judge':return title(d.question)+d.cards.map(c=>btn(esc(c.text)+(c.mine?' · 내 답':''),`play('${c.key}')`,'wide',c.mine)).join('')
+ case 'quip':case 'mind':return title(d.question)+`<form onsubmit="event.preventDefault();play(local.draft)"><input placeholder="${s==='quip'?'재치 있는 한 줄':'한 단어'}" required maxlength="${s==='quip'?65:16}" value="${esc(local.draft)}" oninput="local.draft=this.value"><button class="primary wide">제출</button></form>`
+ }
+ }
+ let controls=''
+ if(admin){
+ if(s==='talk')controls=btn('투표하기',`send('skip')`,'primary')+(time?btn('30초 연장',`send('extend')`):'')
+ if(['vote','review'].includes(s))controls=btn(s==='vote'?('투표 마감'):'개표 · 다음 단계',`send('skip')`,'primary',false)+(d.canDefer?btn('한 번 더 토론',`send('defer')`):'')
+ if(['hint','recap','dusk'].includes(s))controls=btn('다음 단계',`send('skip')`)
+ }
+ let clock=state.left!==null&&!['clock','sync'].includes(s)?'<b id="time">'+Math.ceil(state.left/1000)+'초</b>':s==='talk'?'무제한':''
+ main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${secret}${content()??extras()??''}${s==='vote'?`<p>${d.count} / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
+}
+if(session){armBack();poll()}else{
+ home();let code=new URLSearchParams(location.search).get('room');if(/^\d{5}$/.test(code))enter('',code)
+}
+let lock=null
+async function awake(){
+ if(!session||document.hidden||lock||!navigator.wakeLock)return
+ try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}catch{}
+}
+document.addEventListener('visibilitychange',awake)
+setInterval(awake,10000)
