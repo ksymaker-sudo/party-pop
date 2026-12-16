@@ -82,7 +82,7 @@ function actionScore(g,d,x){
  return score
 }
 function phase(r,s,t){
- delete r.signals
+ delete r.signals;delete r.locks;delete r.cue;delete r.speaking
  r.phase=s;r.seq++;r.end=t?now()+t*1000:0;r.v={}
  if(streams.includes(s))r.cut=r.end
 }
@@ -113,7 +113,7 @@ function score(r){
  if(duo.includes(r.game))return done(r,w.length===2?w.map(p=>p.name).join(' × ')+(r.ps.length===2?' · 도전 완료':' 우승'):'공동 우승',w)
  done(r,w.length>1?'공동 1위 · '+w.length+'명':w[0].name+' 승리',w)
 }
-function clearInputs(r){delete r.ballots;delete r.authors;delete r.tiles;delete r.word;r.v={};r.tie=null}
+function clearInputs(r){delete r.moves;delete r.turn;delete r.ballots;delete r.authors;delete r.tiles;delete r.word;r.v={};r.tie=null}
 function lobby(r){
  clearInputs(r)
  phase(r,'lobby',0);r.d={};r.log=[];r.tie=null;r.day=0
@@ -140,11 +140,49 @@ function start(r){
  if(r.game==='color')d.quiz=Array.from({length:100},()=>[rand(4),rand(4),rand(2)])
  return phase(r,'ready',3)
  }
- phase(r,'role',25)
+ phase(r,'role',0);if(r.game==='mafia')announce(r,['role'])
 }
-function night(r){r.day++;phase(r,'night',30);r.signals={}}
+function announce(r,lines){r.cue=lines;r.speaking=true}
+function numbered(r,p){return 'n'+(r.ps.indexOf(p)+1)}
+function night(r,intro=[]){
+ r.day++;r.moves={}
+ nightTurn(r,'마피아',[...intro,'night','mafia'])
+}
+function nightTurn(r,role,lines){
+ phase(r,'night',0);r.turn=role;r.signals={};r.locks={}
+ announce(r,lines)
+}
+function afterNightTurn(r){
+ let role=r.turn,lines=[{마피아:'closeM',의사:'closeD',경찰:'closeP'}[role]]
+ Object.assign(r.moves,r.v)
+ if(role==='마피아'&&live(r).some(p=>p.role==='의사'))return nightTurn(r,'의사',[...lines,'doctor'])
+ if(role!=='경찰'&&live(r).some(p=>p.role==='경찰'))return nightTurn(r,'경찰',[...lines,'cop'])
+ const votes=gang(r).map(p=>r.moves[p.id])
+ const victimId=pick(tally(votes)),victim=live(r).find(p=>p.id===victimId)
+ const safe=live(r).some(p=>p.role==='의사'&&r.moves[p.id]===victimId)
+ delete r.moves;delete r.turn
+ if(!safe)victim.dead=true
+ r.log.unshift(r.day+'일 아침 · '+(safe?'모두 생존':(r.ps.indexOf(victim)+1)+'번 '+victim.name+' 탈락'))
+ lines.push('morning',...(safe?['safe']:[numbered(r,victim),'out']))
+ if(!verdict(r,lines))debate(r,lines)
+}
 function nightAction(r,p,b){
- check(!p.dead&&!p.watch)
+ check(!p.dead&&!p.watch&&p.role===r.turn)
+ if(b.op==='read'){
+  check(p.role==='경찰'&&r.locks[p.id]);return afterNightTurn(r)
+ }
+ check(!r.locks[p.id],'이미 확정했어요')
+ if(b.op==='lock'){
+  check(r.v[p.id]&&r.v[p.id]===b.x,'대상을 먼저 확인해 주세요')
+  r.locks[p.id]=true
+  if(p.role==='경찰'){
+   const x=live(r).find(q=>q.id===r.v[p.id])
+   p.note=r.day+'일 밤 · '+x.name+(x.role==='마피아'?' / 마피아':' / 시민 팀')
+   return
+  }
+  if(live(r).filter(q=>q.role===r.turn).every(q=>r.locks[q.id]))afterNightTurn(r)
+  return
+ }
  const q=live(r).find(y=>y.id===b.x)
  check(q&&((p.role==='마피아'&&q.role!=='마피아')||p.role==='의사'||(p.role==='경찰'&&q!==p)))
  if(b.op==='signal'){
@@ -157,33 +195,33 @@ function nightAction(r,p,b){
   return
  }
  check(b.op==='play')
- // Each player has one replaceable action, resolved only at the deadline.
+ // Each player has one replaceable action, resolved after all required confirmations.
  if(r.signals?.[p.id]&&r.v[p.id]!==q.id)r.signals[p.id].target=null
  r.v[p.id]=q.id
 }
 function privateNight(r,p){
- const data={selected:r.v[p.id]||null}
+ const data={locked:!!r.locks[p.id],selected:r.v[p.id]||null}
  if(p.role==='마피아'){
   const team=gang(r)
-  data.votes=team.map(q=>({from:q.id,target:r.v[q.id]||null}))
+  data.votes=team.map(q=>({from:q.id,target:r.v[q.id]||null,locked:!!r.locks[q.id]}))
   data.pings=team.flatMap(q=>{
    const ping=r.signals?.[q.id]
-   if(!ping||now()-ping.at>=6000||ping.target!==r.v[q.id])return []
+   if(!ping||ping.target!==r.v[q.id])return []
    return [{from:q.id,target:ping.target,at:ping.at}]
   }).sort((a,b)=>b.at-a.at)
  }
  return data
 }
-function verdict(r){
- let m=gang(r).length
- if(m&&2*m<live(r).length&&r.day<12)return false
- if(m&&2*m<live(r).length)done(r,'12일 경과 · 무승부')
- else done(r,(m?'마피아':'시민 팀')+' 승리',r.ps.filter(p=>(p.role==='마피아')===!!m))
+function verdict(r,lines){
+ const m=gang(r).length
+ if(m&&2*m<live(r).length)return false
+ done(r,(m?'마피아':'시민 팀')+' 승리',r.ps.filter(p=>(p.role==='마피아')===!!m))
+ announce(r,[...lines,m?'mob':'town'])
  return true
 }
 function tally(v){let c={};for(let x of v)c[x]=(c[x]||0)+1;return keys(c).filter(k=>c[k]===Math.max(...Object.values(c)))}
 function vault(r,i){Object.assign(r.d,{level:i,cash:[100,300,700,1500,3000,10000][i],risk:[5,10,20,35,50,75][i]});phase(r,'vault',10)}
-function debate(r){r.defer=false;r.tie=null;phase(r,'talk',r.time)}
+function debate(r,lines=[]){r.defer=false;r.tie=null;phase(r,'talk',0);if(r.game==='mafia')announce(r,[...lines,'talk'])}
 function advance(r){
  let d=r.d,v=r.v,find=x=>r.ps.find(p=>p.id===x),liar=r.game==='liar'
  switch(r.phase){
@@ -207,35 +245,21 @@ function advance(r){
  }
  case 'show':return phase(r,'memory',15)
  case 'wait':phase(r,'react',5);r.ps.forEach(p=>{if(p.dead)r.v[p.id]=true});return
- case 'role':return liar?phase(r,'hint',18):night(r)
- case 'hint':return ++d.turn<d.order.length?phase(r,'hint',18):debate(r)
- case 'night':{
- let votes=gang(r).map(p=>v[p.id]).filter(Boolean)
- let target=votes.length?find(pick(tally(votes))):pick(live(r).filter(p=>p.role!=='마피아'))
- let safe=false
- for(let p of live(r)){
- if(p.role==='의사'&&v[p.id]===target.id)safe=true
- if(p.role==='경찰'&&v[p.id]){let x=find(v[p.id]);p.note=r.day+'일 밤 · '+x.name+(x.role==='마피아'?' / 마피아':' / 시민 팀')}
- }
- if(!safe)target.dead=true
- r.log.unshift(r.day+'일 아침 · '+(safe?'모두 생존':target.name+' 탈락'))
- if(!verdict(r))debate(r);return
- }
- case 'talk':r.tie=null;return phase(r,'vote',25)
- case 'vote':
- r.ballots=v;phase(r,'review',r.time?6:0);return
- case 'review':{
- if(r.phase==='review')v=r.ballots
+ case 'role':return liar?phase(r,'hint',0):night(r)
+ case 'hint':return ++d.turn<d.order.length?phase(r,'hint',0):debate(r)
+ case 'talk':r.tie=null;phase(r,'vote',0);if(!liar)announce(r,['vote']);return
+ case 'vote':{
  let top=tally(Object.values(v))
  r.log.unshift('득표 · '+(live(r).map(p=>[p,Object.values(v).filter(x=>x===p.id).length]).filter(x=>x[1]).map(([p,n])=>p.name+' '+n+'표').join(', ')||'투표 없음'))
- if(top.length>1&&!r.tie){r.tie=top;return phase(r,'vote',15)}
+ if(top.length>1&&!r.tie){r.tie=top;phase(r,'vote',0);if(!liar)announce(r,['tie']);return}
  let x=top.length===1&&find(top[0]);r.tie=null
- if(liar)return x?.role==='라이어'?phase(r,'guess',20):done(r,'라이어가 살아남았어요',r.ps.filter(p=>p.role==='라이어'))
+ if(liar)return x?.role==='라이어'?phase(r,'guess',0):done(r,'라이어가 살아남았어요',r.ps.filter(p=>p.role==='라이어'))
  if(x)x.dead=true
- r.log.unshift(x?x.name+' 추방':'추방 없음')
- if(!verdict(r))phase(r,'dusk',5);return
+ r.log.unshift(x?(r.ps.indexOf(x)+1)+'번 '+x.name+' 추방':'추방 없음')
+ const lines=x?['tally',numbered(r,x),'ban']:['noBan']
+ if(!verdict(r,lines))night(r,lines)
+ return
  }
- case 'dusk':return night(r)
  case 'guess':{let yes=Object.values(v)[0]===r.word;return done(r,yes?'정답! 라이어 역전승':'시민 승리',r.ps.filter(p=>(p.role==='라이어')===yes))}
  case 'vault':{
  for(let p of r.ps)if(!p.bank&&v[p.id]!=='go'){p.bank=true;p.score=d.cash}
@@ -285,16 +309,17 @@ function act(r,p,b){
  r.ps=order.map(key=>r.ps.find(z=>z.id===key));r.links={}
  return
  }
+ if(b.op==='spoken'){check(host&&r.speaking);r.speaking=false;return}
+ check(!r.speaking,'사회자 안내가 끝날 때까지 기다려 주세요')
  if(b.op==='start'){check(host&&['result','lobby'].includes(s));return start(r)}
- if(b.op==='set'){check(host&&s==='lobby'&&Object.hasOwn(games,b.game)&&[0,30,60,90,120].includes(b.time)&&(b.cat===''||Object.hasOwn(words,b.cat)));Object.assign(r,{game:b.game,time:b.time,cat:b.cat});return}
+ if(b.op==='set'){check(host&&s==='lobby'&&Object.hasOwn(games,b.game)&&(b.cat===''||Object.hasOwn(words,b.cat)));Object.assign(r,{game:b.game,time:0,cat:b.cat});return}
  if(b.op==='skip'){
- check(host&&['talk','hint','review','recap','dusk','vote'].includes(s))
+ check(host&&['talk','recap'].includes(s))
  
  return advance(r)}
- if(b.op==='extend'){check(host&&s==='talk'&&r.time);r.end+=30000;return}
  if(b.op==='defer'){
- check(host&&['vote','review'].includes(s)&&!r.defer)
- r.tie=null;r.defer=true;r.ballots={};phase(r,'talk',r.time);return
+ check(host&&s==='vote'&&!r.defer)
+ r.tie=null;r.defer=true;phase(r,'talk',0);if(r.game==='mafia')announce(r,['defer']);return
  }
  if(s==='night')return nightAction(r,p,b)
  check(b.op==='play')
@@ -338,15 +363,20 @@ function act(r,p,b){
 }
 function view(r,p){
  let s=r.phase,over=s==='result',d={...r.d}
- if(s==='night'&&!p.watch&&!p.dead)d.night=privateNight(r,p)
+ if(s==='night'){
+  d.turnRole=r.turn
+  if(!p.watch&&!p.dead&&p.role===r.turn&&!r.speaking)d.night=privateNight(r,p)
+ }
+ if(r.cue){d.cue=r.cue;d.speaking=!!r.speaking}
+ if(s==='role')d.checked=keys(r.v).length
  if(s==='show')d.tiles=r.tiles
  if(s==='memory')d.count=r.tiles.length
  if(!over&&s!=='lobby'&&r.game==='liar'&&p.role==='시민')d.word=r.word
  if(s==='judge')d.cards=d.cards.map(c=>({...c,mine:r.authors[c.key]===p.id}))
  if(s==='lobby'&&duo.includes(r.game))d.teams=pairsOf(r)
- if(s==='review')d.count=keys(r.ballots).length
+ 
  if(s==='vote')d.count=keys(r.v).length
- if(s==='review'||s==='vote')d.canDefer=!r.defer
+ if(s==='vote')d.canDefer=!r.defer
  return {code:r.code,host:r.host,me:p.id,watch:!!p.watch,watchers:r.watch.filter(w=>now()-w.seen<15000).length,
  game:r.game,cat:r.cat,time:r.time,round:r.round,seq:r.seq,s,d,day:r.day,log:r.log,tie:s==='vote'?r.tie:null,
  left:['bomb','wait'].includes(s)||!r.end?null:Math.max(0,r.end-now()),submitted:Object.hasOwn(r.v,p.id),answered:p.answered||0,
@@ -359,7 +389,7 @@ function api(b){
  let name=String(b.name||'').trim().slice(0,12);check(name,'닉네임을 입력하세요')
  if(b.op==='create'){
  check(Object.hasOwn(games,b.game));let code;do{code=String(rand(10000,100000))}while(rooms.has(code))
- r={code,ps:[],watch:[],links:{},game:b.game,time:60,cat:'',seq:0,round:0,bags:{},last:{},log:[]};lobby(r);rooms.set(code,r)
+ r={code,ps:[],watch:[],links:{},game:b.game,time:0,cat:'',seq:0,round:0,bags:{},last:{},log:[]};lobby(r);rooms.set(code,r)
  }
  let watch=b.op==='join'&&b.watch===true
  check(r,'방 번호를 확인하세요')
@@ -380,7 +410,7 @@ function tick(){for(let r of rooms.values()){
  if(online.length&&!online.some(p=>p.id===r.host))r.host=online[0].id
  r.watch=r.watch.filter(p=>now()-p.seen<300000)
  if(!r.ps.some(p=>now()-p.seen<300000)){rooms.delete(r.code);continue}
- if(r.phase==='result'&&now()-r.finishedAt>=300000)lobby(r)
+ if(r.phase==='result'&&!['mafia','liar'].includes(r.game)&&now()-r.finishedAt>=300000)lobby(r)
  if(r.end&&now()>=r.end){try{advance(r)}catch(e){console.error(r.game,r.phase,e.message);lobby(r)}}
 }}
 

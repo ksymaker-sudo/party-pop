@@ -25,6 +25,7 @@ function tone(hz,len=.13,volume=.035,type='sine',at=0,end=0,bgm=false){
  osc.connect(gain).connect(ac.destination);osc.start(t);osc.stop(t+len+.02)
 }
 function fx(key){
+ if(state?.game==='mafia'&&state.s!=='lobby')return
  if(key==='result')[523,659,784,1047,1318].forEach((h,i)=>tone(h,.45,.06,'triangle',i*.105))
  else if(key==='tap')tone(450+Math.random()*180,.065,.034,'sine',0,980)
  else if(key==='ok'){tone(780,.12,.05);tone(1150,.1,.035,'sine',.07)}
@@ -34,6 +35,7 @@ function fx(key){
  else tone(370,.085,.027,'sine',0,510)
 }
 function musicLoop(){
+ if(state?.game==='mafia'&&state.s!=='lobby')return
  if(document.hidden||!sound.music||ac.state!=='running')return
  let game=state?.game,kind=['liar','mafia'].includes(game)?'mystery':duo.includes(game)?'love':streams.includes(game)||game==='bomb'?'sprint':'pop'
  if(kind!==track){beat=0;track=kind;beatAt=ac.currentTime}

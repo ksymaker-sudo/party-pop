@@ -102,9 +102,12 @@ function update(j,idx){
  if(['result','ready','role','lobby'].includes(j.s)&&modal.open)modal.close()
  }
  until=performance.now()+(j.left||0)
- let key=JSON.stringify({...j,d:j.s==='vote'?{...j.d,count:0}:j.s==='night'?{...j.d,night:null}:j.d,submitted:j.s==='night'?false:j.submitted,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
+ let key=JSON.stringify({...j,d:j.s==='vote'?{...j.d,count:0}:j.s==='night'?{...j.d,night:j.d.night?.locked??null}:j.d,submitted:j.s==='night'?false:j.submitted,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
  let repaint=changed||key!==lastKey;lastKey=key
+ const revealResult=j.s==='result'&&!j.d.speaking&&(changed||state?.d.speaking)
+ if(j.s==='role'&&j.submitted&&!state?.submitted)local.open=false
  state=j
+ voiceUpdate()
  statusEl.textContent=(j.watch?'관전 ':'방 ')+j.code+' · '+j.ps.length+'명'
  if(choosing&&j.host!==j.me)choosing=false
  if(!choosing&&repaint)render()
@@ -112,16 +115,17 @@ function update(j,idx){
  if(j.s==='vote'&&$('#votes'))$('#votes').textContent=j.d.count
  if(streams.includes(j.s)&&!choosing)liveBars()
  ticker()
+ if(revealResult){fx('result');burst($('main h2'),42)}
  if(changed){
  window.scrollTo(0,0)
- if(j.s==='result'){fx('result');burst($('main h2'),42)}
- else if(['tap','color','react','clock','sync','slash','tower'].includes(j.s))fx('start')
+
+ if(['tap','color','react','clock','sync','slash','tower'].includes(j.s))fx('start')
  else if(j.s==='bomb'&&j.d.holder===j.me)fx('bad')
  }
 }
 function ticker(){
  if(!state||state.left===null)return
- if(state.s==='night'&&$('#ping')&&(performance.now()>=local.pingUntil||performance.now()>=until))$('#ping').hidden=true
+
  if(sensorGames.includes(state.s)&&!state.watch)beatFrame()
  let t=Math.ceil(Math.max(0,until-performance.now())/1000),time=$('#time')
  if(time)time.textContent=t+'초'
@@ -218,53 +222,29 @@ function invite(){
 }
 function tiles(shown,selected=[]){return `<div class="tiles">${Array.from({length:16},(_,i)=>btn('',`tile(${i})`,(shown||selected).includes(i)?'on':'',!!shown)).join('')}</div>`}
 function tile(i){let a=local.arr;if(a.includes(i))a.splice(a.indexOf(i),1);else if(a.length<state.d.count)a.push(i);render()}
-const glyphs=['☾','★','◆','♥']
-function newCipher(){
- local.cipher=Array.from({length:4},()=>Math.floor(Math.random()*4))
- local.filled=0
-}
-function touchGlyph(i){
- if(state.s!=='night'||!local.open||!local.cipher||performance.now()>=until)return
- let right=local.cipher[local.filled]===i
- local.filled=right?local.filled+1:0
- if(local.filled===4){local.solved=(local.solved||0)+1;newCipher()}
- let el=$('#glyph'+i)
- el?.animate?.([{background:right?'#bdec86':'#ffb1a0',transform:'scale(.88)'},{transform:'scale(1)'}],{duration:230})
- drawCipher()
-}
-function drawCipher(){
- if(!$('#glyphs'))return
- $('#glyphs').innerHTML=local.cipher.map((x,i)=>`<b class="${i<local.filled?'lit':i===local.filled?'next':''}">${glyphs[x]}</b>`).join('')
- $('#solved').textContent=(local.solved||0)+'회 성공'
-}
 function nightPanel(mine,live){
- if(!local.open)return '<h2>달빛 암호</h2><p>다 같이 화면을 열고 암호를 풀어요.<br>밤이 끝날 때까지 소리 없이 진행해요.</p>'+btn('내 밤 화면 열기','reveal()','primary wide')
- if(!local.cipher)newCipher()
+ const data=state.d.night
+ if(!data)return '<h2>☾ '+state.d.turnRole+' 차례</h2><p>눈을 감고 사회자의 안내를 기다려 주세요.</p>'
+ if(data.locked&&mine.role==='마피아')return '<h2>지목 확정</h2>동료가 확정할 때까지 기다려 주세요.'
+ if(!local.open)return '<h2>☾ '+mine.role+' 차례</h2>'+btn('내 밤 화면 열기','reveal()','primary wide')
+ if(data.locked&&mine.role==='경찰')return '<h2>나만 보는 조사 결과</h2><div class="secret">'+esc(mine.note)+'</div>'+btn('결과 확인 · 눈 감기',`send('read')`,'primary wide')
+
  const team=state.d.night?.votes,crew=team?.length>1,role=mine.role
- const hint=({시민:'의심 가는 사람을 찍어 보세요. 나만 보는 연습이에요.',경찰:'조사할 사람을 골라요. 아침에 내 역할에서 결과를 확인하세요.',의사:'보호할 사람을 골라요. 본인도 선택할 수 있어요.',마피아:crew?'동료의 표가 바로 보여요. 동률이면 무작위로 정해요.':'오늘 밤 지목할 사람을 고르세요.'})[role]
+ const hint=({경찰:'조사할 사람을 골라요. 결과는 나에게만 보여요.',의사:'보호할 사람을 골라요. 본인도 선택할 수 있어요.',마피아:crew?'동료의 표가 바로 보여요. 동률이면 무작위로 정해요.':'오늘 밤 지목할 사람을 고르세요.'})[role]
  const targets=live.filter(p=>role==='의사'||p.id!==mine.id&&!(role==='마피아'&&p.role==='마피아'))
  return `<section class="moon">
- <div class="row"><b>☾ ${state.day}일 밤 · ${role}</b><small>마감 전 변경 가능</small></div>
- <div class="cipher">
- <div class="row"><small>순서대로 누르기 · 연습용</small><small id="solved"></small></div>
- <div id="glyphs"></div>
- <div class="keys">${glyphs.map((x,i)=>`<button id="glyph${i}" onclick="touchGlyph(${i})">${x}</button>`).join('')}</div>
- </div>
+ <div class="row"><b>☾ ${state.day}일 밤 · ${role}</b><small>확정 전 변경 가능</small></div>
  <p>${hint}</p>
  ${crew?'<div id="crew"></div>':''}
  <div id="nightStatus" role="status"></div>
  ${crew?'<button type="button" id="recommend" class="primary wide" onclick="recommend()">이 사람 추천!</button>':''}
- <div class="nightGrid">${targets.map(p=>`<button id="pick${p.id}" onclick="chooseAtNight('${p.id}')"><span>${esc(p.name)}</span><small></small></button>`).join('')}</div>
+ <div class="nightGrid">${targets.map(p=>`<button id="pick${p.id}" onclick="chooseAtNight('${p.id}')"><span>${state.ps.indexOf(p)+1}번 ${esc(p.name)}</span><small></small></button>`).join('')}</div>
+ <button id="lockTarget" class="primary wide" disabled onclick="send('lock',state.d.night.selected)">선택 확정</button>
  <div class="signal" id="ping" role="status" hidden><span></span><button onclick="followPing()">같이 지목</button><button onclick="hidePing()" aria-label="추천 닫기">×</button></div>
  </section>`
 }
 function chooseAtNight(target){
- if(state.s!=='night'||!local.open||performance.now()>=until)return
- if(state.ps.find(p=>p.id===state.me)?.role==='시민'){
- local.suspect=target
- drawNight()
- return
- }
+ if(state.s!=='night'||!local.open||!state.d.night||state.d.night.locked)return
  if(busy){local.pendingTarget=target;return}
  send('play',target)
 }
@@ -278,7 +258,7 @@ function hidePing(){
  drawNight()
 }
 function followPing(){
- if(state.s==='night'&&local.ping&&performance.now()<local.pingUntil)chooseAtNight(local.ping.target)
+ if(state.s==='night'&&local.ping)chooseAtNight(local.ping.target)
 }
 function drawNight(){
  if(state.s!=='night'||!local.open||!$('#nightStatus'))return
@@ -286,12 +266,13 @@ function drawNight(){
  if(!data)return
  const mine=state.ps.find(p=>p.id===state.me)
  const name=id=>state.ps.find(p=>p.id===id)?.name||'미정'
- const selected=mine.role==='시민'?local.suspect:data.selected
- const label=({시민:'내 추리',경찰:'조사',의사:'보호',마피아:'내 지목'})[mine.role]
+ const selected=data.selected
+ const label=({경찰:'조사',의사:'보호',마피아:'내 지목'})[mine.role]
+ $('#lockTarget').disabled=!selected
  const votes=data.votes||[]
  $('#nightStatus').textContent=label+' · '+(selected?name(selected):'아래에서 선택')
  if($('#crew')){
- const desc=votes.map(v=>`${v.from===state.me?'나':name(v.from)} → ${name(v.target)}`).join('   /   ')
+ const desc=votes.map(v=>`${v.from===state.me?'나':name(v.from)} → ${name(v.target)}${v.locked?" ✓":""}`).join('   /   ')
  if($('#crew').textContent!==desc)$('#crew').textContent=desc
  let own=data.pings.find(v=>v.from===state.me)
  $('#recommend').disabled=!selected
@@ -306,38 +287,42 @@ function drawNight(){
  }
  let ping=data.pings?.find(v=>v.from!==state.me&&v.target!==selected&&v.at>(local.dismissed||0))
  let popup=$('#ping')
- if(ping&&local.ping?.at!==ping.at){
- local.pingUntil=performance.now()+6000
- }
  if(ping)popup.querySelector('span').textContent=`${name(ping.from)}의 추천 · ${name(ping.target)}!`
  local.ping=ping
- popup.hidden=!ping||performance.now()>=local.pingUntil||document.hidden
+ popup.hidden=!ping||document.hidden
 }
 function reveal(){local.open=!local.open;render()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&local.open)reveal()})
 function render(){
  let {s,d,ps,me,game,host,submitted,log,cat,time,day,round,tie}=state,g=games[game],mine=ps.find(p=>p.id===me)||{},admin=host===me,n=ps.length,m=Math.floor((n+1)/4),over=s==='result',lobby=s==='lobby',find=id=>esc(ps.find(p=>p.id===id)?.name||''),live=ps.filter(p=>!p.dead)
  main.className='panel'
- let people=()=>`<div class="wrap">${ps.map(p=>`<div class="chip ${p.dead?'muted':''} ${p.id===me?'on':''}">${p.id===host?'♛ ':''}${esc(p.name)}${p.id===me?' (나)':''}${p.dead?' ×':''}${!p.online?' · 오프라인':''}${!p.online&&admin&&lobby?btn('제외',`send('remove','${p.id}')`):''}${p.star?' ★'+p.star:''}${s==='tap'?' · '+p.score:''}</div>`).join('')}</div>`
- let settings=(k,arr,val)=>`<select ${admin?'':'disabled'} onchange="send('set',null,{game:state.game,cat:state.cat,time:state.time,${k}:${k==='time'?'+':''}this.value})">${arr.map(a=>`<option value="${a}" ${val===a?'selected':''}>${k==='time'?(a?'토론 '+a+'초':'무제한 토론 · 수동 개표'):a||'주제 랜덤'}</option>`).join('')}</select>`
+ let people=()=>`<div class="wrap">${ps.map(p=>`<div class="chip ${p.dead?'muted':''} ${p.id===me?'on':''}">${p.id===host?'♛ ':''}${game==='mafia'?ps.indexOf(p)+1+'번 ':''}${esc(p.name)}${p.id===me?' (나)':''}${p.dead?' ×':''}${!p.online?' · 오프라인':''}${!p.online&&admin&&lobby?btn('제외',`send('remove','${p.id}')`):''}${p.star?' ★'+p.star:''}${s==='tap'?' · '+p.score:''}</div>`).join('')}</div>`
+let settings=(k,arr,val)=>`<select ${admin?'':'disabled'} onchange="send('set',null,{game:state.game,cat:this.value})">${arr.map(a=>`<option value="${a}" ${val===a?'selected':''}>${a||'주제 랜덤'}</option>`).join('')}</select>`
+ let social=game==='liar'||game==='mafia'
+ let guide=social?'<p>전 단계 시간 제한 없음 · 전원 투표 시 자동 개표</p>':''
+ if(game==='mafia')guide+=`<section class="voice"><b>🎙 여성 사회자</b><p>방장 폰 한 대에서만 안내가 나와요. 화면을 켜 두고 미디어 음량을 확인하세요.</p>${admin?btn('여성 사회자 미리 듣기','retryVoice()','dark')+'<p id="narratorState"></p>':''}</section>`
 let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=btn('나가기','leavePrompt()','quiet'),disabled=odd||n<g[2]
  let modeControls=()=>`<p id="mode">${motionText()}</p>${btn(mode==='swipe'?(window.isSecureContext?(game==='fizz'?'움직임 연결':'기울기 연결'):'화면 회전 사용'):'터치만 사용','sensor()','dark','checking'===mode).replace('<button','<button id="sensor"')}<p><small>두 손으로 잡고 작게 움직이세요. 크게 휘두르지 마세요.</small></p>`
  let teams=()=>`<h3>짝꿍 정하기</h3>${d.teams.map(([a,b],i)=>`<div class="team"><b>${i+1}팀　${find(a)}</b> ♥ ${admin?`<select onchange="send('pair',['${a}',this.value])">${!b?'<option>짝 대기</option>':''}${ps.filter(p=>p.id!==a).map(p=>`<option value="${p.id}" ${p.id===b?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`:find(b)||'짝 대기'}</div>`).join('')}`
  if(lobby){
- main.innerHTML=`<div class="box"><div class="row"><b>${watch?'관전 중':'친구에게 방 코드 공유'}</b>${exit}</div><div class="big">${state.code}</div>${btn('초대 링크 복사','invite()')}</div><div class="box"><div class="row"><b>참가 ${n} / 12 · 관전 ${watchers}</b><small>${admin?'내가 방장':find(host)+' 방장'}</small></div>${people()}<hr><h2>${g[0]}</h2><p>${g[4]}</p>${game==='mafia'&&n>=4?`<b>마피아 ${m} · 경찰 1 · 의사 ${n>=5?1:0} · 시민 ${n-m-1-(n>=5?1:0)}</b>`:''}${game==='liar'?settings('cat',['','음식','동물','장소','물건'],cat):''}${['mafia','liar'].includes(game)?settings('time',[0,30,60,90,120],time):''}${paired?teams():''}${(motion.includes(game)||sensorGames.includes(game))&&!watch?modeControls():''}${admin?btn(n<g[2]?`${g[2]-n}명 더 필요해요`:odd?'짝수 인원으로 맞춰 주세요':'게임 시작',`send('start')`,'primary wide',disabled)+btn('다른 게임 선택','choosing=true;home()','wide'):`<p>방장이 시작하면 자동으로 넘어가요</p>`}</div>`
+ main.innerHTML=`<div class="box"><div class="row"><b>${watch?'관전 중':'친구에게 방 코드 공유'}</b>${exit}</div><div class="big">${state.code}</div>${btn('초대 링크 복사','invite()')}</div><div class="box"><div class="row"><b>참가 ${n} / 12 · 관전 ${watchers}</b><small>${admin?'내가 방장':find(host)+' 방장'}</small></div>${people()}<hr><h2>${g[0]}</h2><p>${g[4]}</p>${game==='mafia'&&n>=4?`<b>마피아 ${m} · 경찰 1 · 의사 ${n>=5?1:0} · 시민 ${n-m-1-(n>=5?1:0)}</b>`:''}${game==='liar'?settings('cat',['','음식','동물','장소','물건'],cat):''}${guide}${paired?teams():''}${(motion.includes(game)||sensorGames.includes(game))&&!watch?modeControls():''}${admin?btn(n<g[2]?`${g[2]-n}명 더 필요해요`:odd?'짝수 인원으로 맞춰 주세요':'게임 시작',`unlock();send('start')`,'primary wide',disabled)+btn('다른 게임 선택','choosing=true;home()','wide'):`<p>방장이 시작하면 자동으로 넘어가요</p>`}</div>`
+ return
+ }
+if(d.speaking){
+ main.innerHTML=`<div class="box"><div class="row"><b>${g[0]} · ${day?day+'일차':'역할 배정'}</b>${exit}</div>${speechPanel()}${over?`<h2>${esc(d.title)}</h2>`:''}${log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')}</div>${people()}`
  return
  }
  if(over){
  let list=arr=>`<div class="rank">${arr.map((p,i)=>`<div class="${p.rank===1?'winner':''}" style="--i:${i}"><b>${p.rank===null?'—':p.rank+'위'}</b><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>`).join('')}</div>`
- main.innerHTML=`<div class="box result"><div class="row"><b>ROUND ${round} · ${g[0]}</b>${exit}</div><h2>${esc(d.title)}</h2>${d.word?'제시어 · '+d.word:''}${game==='memory'?tiles(d.tiles):''}${game==='clock'?`목표 ${d.goal}초`:''}</div><div class="box"><h3>${paired?'이번 판 팀 순위':'이번 판 순위'}</h3>${list(d.ranks)}${admin?btn('한 판 더',`send('start')`,'primary wide',disabled)+btn('대기실 · 게임 변경',`send('stop')`,'wide'):'방장이 다음 판을 준비 중이에요'}<hr><h3>방 누적 순위 · 승리 횟수</h3>${list(d.board)}<small>5분 뒤 대기실로 돌아가요. 방을 닫으면 기록이 사라져요.</small>${log.length?'<hr>'+log.map(l=>`<p>${esc(l)}</p>`).join(''):''}</div>`
+ main.innerHTML=`<div class="box result"><div class="row"><b>ROUND ${round} · ${g[0]}</b>${exit}</div><h2>${esc(d.title)}</h2>${d.word?'제시어 · '+d.word:''}${game==='memory'?tiles(d.tiles):''}${game==='clock'?`목표 ${d.goal}초`:''}</div><div class="box"><h3>${paired?'이번 판 팀 순위':'이번 판 순위'}</h3>${list(d.ranks)}${game==='mafia'?hostControls():''}${admin?btn('한 판 더',`send('start')`,'primary wide',disabled)+btn('대기실 · 게임 변경',`send('stop')`,'wide'):'방장이 다음 판을 준비 중이에요'}<hr><h3>방 누적 순위 · 승리 횟수</h3>${list(d.board)}<small>${social?'':'5분 뒤 대기실로 돌아가요.'} 방을 닫으면 기록이 사라져요.</small>${log.length?'<hr>'+log.map(l=>`<p>${esc(l)}</p>`).join(''):''}</div>`
  return
  }
- let secret=mine.role?btn(local.open?'역할 가리기':'내 역할 보기','reveal()','dark')+(local.open?`<div class="secret"><b>${mine.role} ${d.word||''}</b><br>${mine.role==='마피아'?'동료 · '+(ps.filter(p=>p.role==='마피아'&&p.id!==me).map(p=>esc(p.name)).join(', ')||'없음'):esc(mine.note||'')}</div>`:''):''
+ let secret=mine.role?btn(local.open?'역할 가리기':'내 역할 보기','reveal()','dark')+(local.open?`<div class="secret"><b>${game==='mafia'?ps.indexOf(mine)+1+'번 · ':''}${mine.role} ${d.word||''}</b><br>${mine.role==='마피아'?'동료 · '+(ps.filter(p=>p.role==='마피아'&&p.id!==me).map(p=>esc(p.name)).join(', ')||'없음'):esc(mine.note||'')}</div>`:''):''
  if(s==='night')secret=local.open?btn('밤 화면 가리기','reveal()','quiet'):''
- let choices=a=>`<div class="choices">${a.map(p=>btn(esc(p.name),`play('${p.id}')`)).join('')}</div>`
+ let choices=a=>`<div class="choices">${a.map(p=>btn((game==='mafia'?ps.indexOf(p)+1+'번 ':'')+esc(p.name),`play('${p.id}')`)).join('')}</div>`
  let title=t=>`<h2>${t}</h2>`, content=()=>{
  if(s==='recap')return title('이번 결과')+d.recap.map(t=>'<p>'+esc(t)+'</p>').join('')
- if(s==='review')return title('투표 종료')+d.count+'명 투표 · 방장의 개표를 기다려요'
+
  if(s==='closing')return title('점수 집계 중…')
  if(watch){
  if(s==='judge')return title(d.question)+d.cards.map(c=>'<p>'+esc(c.text)+'</p>').join('')
@@ -350,7 +335,7 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  if(submitted)return title('제출 완료')+'다른 친구들을 기다리고 있어요'
  if(mine.dead)return title('관전 중')+'이번 판에서는 탈락했어요'
  switch(s){
- case 'role':return title('나만 살짝 확인하세요')+btn('확인했어요','play(true)','primary wide')
+ case 'role':return title('나만 살짝 확인하세요')+btn('확인했어요','play(true)','primary wide',!local.open)
  case 'hint':return title(`${find(d.order[d.turn])}님의 힌트`)+`<p>${d.turn+1} / ${n} · 소리 내어 한마디로 설명하세요</p>`+(me===d.order[d.turn]?btn('설명 끝','play(true)','primary'):'')
  case 'talk':return title('자유 토론')+'누가 수상한가요? 함께 이야기하세요.'
  case 'vote':return title(tie?'동점자 재투표':'의심되는 사람을 골라요')+'동점이 반복되면 아무도 추방되지 않아요.'+choices(live.filter(p=>p.id!==me&&(!tie||tie.includes(p.id))))
@@ -385,13 +370,86 @@ function extras(){
  }
  let controls=''
  if(admin){
- if(s==='talk')controls=btn('투표하기',`send('skip')`,'primary')+(time?btn('30초 연장',`send('extend')`):'')
- if(['vote','review'].includes(s))controls=btn(s==='vote'?('투표 마감'):'개표 · 다음 단계',`send('skip')`,'primary',false)+(d.canDefer?btn('한 번 더 토론',`send('defer')`):'')
- if(['hint','recap','dusk'].includes(s))controls=btn('다음 단계',`send('skip')`)
+ if(s==='talk')controls=btn('투표하기',`send('skip')`,'primary')
+ if(s==='vote'&&d.canDefer)controls=btn('한 번 더 토론',`send('defer')`)
+ if(s==='recap')controls=btn('다음 단계',`send('skip')`)
  }
  let clock=state.left!==null&&!['clock','sync'].includes(s)?'<b id="time">'+Math.ceil(state.left/1000)+'초</b>':s==='talk'?'무제한':''
- main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${secret}${content()??extras()??''}${s==='vote'?`<p><b id="votes">${d.count}</b> / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
- if(s==='night'&&local.open){drawCipher();drawNight()}
+ main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${s==='role'?'<p>'+d.checked+' / '+n+'명 확인</p>':''}${secret}${content()??extras()??''}${s==='vote'?`<p><b id="votes">${d.count}</b> / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${game==='mafia'&&s!=='night'?hostControls():''}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
+ if(s==='night'&&local.open){drawNight()}
+}
+const clips={"demo":[0,6.892125,"안녕하세요. 오늘 마피아 게임의 사회자입니다. 제 목소리가 잘 들리시나요?"],"role":[6.892125,12.24425,"지금부터 마피아 게임을 시작하겠습니다. 각자 휴대폰에서 자신의 역할과 번호를 확인해 주세요. 확인이 끝나면, 화면의 확인 버튼을 눌러 주세요."],"night":[19.136375,3.57975,"밤이 되었습니다. 모두 눈을 감아 주세요."],"mafia":[22.716125,7.5636875,"마피아만 눈을 떠 주세요. 오늘 밤 지목할 사람을 고른 뒤, 각자 확정 버튼을 눌러 주세요."],"closeM":[30.2798125,2.0026875,"마피아는 눈을 감아 주세요."],"doctor":[32.2825,7.1756875,"의사만 눈을 떠 주세요. 오늘 밤 보호할 한 사람을 고르고, 확정 버튼을 눌러 주세요."],"closeD":[39.4581875,1.86175,"의사는 눈을 감아 주세요."],"cop":[41.3199375,7.58325,"경찰만 눈을 떠 주세요. 조사할 사람을 고르고 확정한 뒤, 화면에서 결과를 확인해 주세요."],"closeP":[48.9031875,1.93525,"경찰은 눈을 감아 주세요."],"morning":[50.8384375,4.06575,"아침이 밝았습니다. 이제 모두 눈을 떠 주세요."],"safe":[54.9041875,3.0115,"지난밤에는 아무도 탈락하지 않았습니다."],"out":[57.9156875,1.1855625,"탈락했습니다."],"ban":[59.10125,1.2096875,"추방됐습니다."],"talk":[60.3109375,7.0334375,"지금부터 자유롭게 토론해 주세요. 이야기가 끝나면 방장이 투표하기 버튼을 눌러 주세요."],"defer":[67.344375,7.8390625,"투표를 잠시 미루겠습니다. 조금 더 이야기해 보세요. 준비가 되면 다시 투표해 주세요."],"vote":[75.1834375,7.5138125,"마피아 투표 시간입니다. 살아남은 분들은 마피아로 의심되는 사람을 한 명씩 선택해 주세요."],"tie":[82.69725,7.43625,"가장 많은 표를 받은 사람이 두 명 이상입니다. 동점자 중 한 명에게 다시 투표해 주세요."],"noBan":[90.1335,5.42925,"다시 동점입니다. 오늘은 아무도 추방하지 않고 넘어가겠습니다."],"tally":[95.56275,4.0488125,"투표가 끝났습니다. 결과를 발표하겠습니다."],"town":[99.6115625,6.9499375,"마피아를 모두 찾아냈습니다. 시민 팀의 승리입니다! 모두 수고하셨습니다."],"mob":[106.5615,7.1449375,"마피아가 마을을 장악했습니다. 마피아 팀의 승리입니다! 모두 수고하셨습니다."],"n1":[113.7064375,1.3733125,"일 번 참가자가"],"n2":[115.07975,1.37175,"이 번 참가자가"],"n3":[116.4515,1.458875,"삼 번 참가자가"],"n4":[117.910375,1.41375,"사 번 참가자가"],"n5":[119.324125,1.3975625,"오 번 참가자가"],"n6":[120.7216875,1.4488125,"육 번 참가자가"],"n7":[122.1705,1.425125,"칠 번 참가자가"],"n8":[123.595625,1.404875,"팔 번 참가자가"],"n9":[125.0005,1.341,"구 번 참가자가"],"n10":[126.3415,1.4194375,"십 번 참가자가"],"n11":[127.7609375,1.570375,"십일 번 참가자가"],"n12":[129.3313125,1.526375,"십이 번 참가자가"]}
+let audioPromise,source,voiceRun=0,voiceKey='',voiceStatus=''
+function loadHost(){
+ if(!ac)return Promise.reject(Error('audio unavailable'))
+ if(!audioPromise)audioPromise=fetch(new URL('host.wav?v=1',baseURL)).then(r=>{
+  if(!r.ok)throw Error('missing audio')
+  return r.arrayBuffer()
+ }).then(buf=>ac.decodeAudioData(buf)).catch(e=>{audioPromise=null;throw e})
+ return audioPromise
+}
+function silence(){
+ voiceRun++
+ if(source){source.onended=null;try{source.stop()}catch{}source=null}
+ voiceStatus=''
+}
+function statusVoice(text){
+ voiceStatus=text
+ if($('#narratorState'))$('#narratorState').textContent=text
+}
+function retryVoice(){
+ unlock()
+ if(state?.host!==state?.me)return
+ if(state.s==='lobby')playVoice(['demo'],false)
+ else if(state.d.cue)playVoice(state.d.cue,!!state.d.speaking)
+}
+async function playVoice(ids,release){
+ silence()
+ const generation=voiceRun,seq=state.seq
+ const valid=()=>generation===voiceRun&&state?.seq===seq&&state.host===state.me&&!exitPending
+ try{
+ statusVoice('음성 준비 중…')
+ if(!ac)throw Error()
+ if(ac.state!=='running')await ac.resume()
+ let buffer=await loadHost()
+ if(!valid())return
+ if(ac.state!=='running')throw Error()
+ let next=0
+ function speak(){
+ if(!valid())return
+ if(next===ids.length){
+ source=null;statusVoice('안내 완료')
+ if(release&&state.d.speaking)send('spoken')
+ return
+ }
+ let key=ids[next++],[offset,duration,text]=clips[key]
+ statusVoice(text)
+ let item=source=ac.createBufferSource()
+ item.buffer=buffer;item.playbackRate.value=1.04
+ item.connect(ac.destination)
+ item.onended=speak
+ const gap=next===1?0:/^n\d/.test(ids[next-2])?.025:['night','closeM','closeD','closeP'].includes(ids[next-2])?.9:.28
+ item.start(ac.currentTime+gap,offset,duration)
+ }
+ speak()
+ }catch{if(valid())statusVoice('재생이 안 되면 아래 버튼으로 다시 듣거나 자막을 읽고 진행해 주세요.')}
+}
+function voiceUpdate(){
+ const j=state,owner=j.host===j.me
+ const key=[j.code,j.game,j.seq,j.host].join('/')
+ if(voiceKey===key)return
+ voiceKey=key
+ silence()
+ if(!owner||j.game!=='mafia')return
+ if(j.s==='lobby'&&ac)loadHost().catch(()=>{})
+ if(j.d.speaking)playVoice(j.d.cue,true)
+}
+function hostControls(){
+ if(state.host!==state.me)return ''
+ return btn('안내 다시 듣기','retryVoice()','quiet')+(state.d.speaking?btn('자막으로 진행',`if(confirm('음성을 멈추고 이 단계의 입력을 열까요?')){silence();send('spoken')}`,'quiet'):'')
+}
+function speechPanel(){
+ return `<section class="voice"><small>🎙 여성 사회자 · ${state.host===state.me?'이 기기에서 재생':'방장 기기에서 재생'}</small><h3 id="narratorState">${esc(voiceStatus||'사회자 안내 중')}</h3><p>${state.d.cue.map(k=>clips[k][2]).join(' ')}</p><div class="wrap">${hostControls()}</div></section>`
 }
 if(session&&window.partyLink&&sessionStorage.finishedRoom===session.code&&!sessionStorage.popHost){
  session=null;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('finishedRoom')
