@@ -82,6 +82,7 @@ function actionScore(g,d,x){
  return score
 }
 function phase(r,s,t){
+ delete r.signals
  r.phase=s;r.seq++;r.end=t?now()+t*1000:0;r.v={}
  if(streams.includes(s))r.cut=r.end
 }
@@ -141,7 +142,38 @@ function start(r){
  }
  phase(r,'role',25)
 }
-function night(r){r.day++;phase(r,'night',22)}
+function night(r){r.day++;phase(r,'night',30);r.signals={}}
+function nightAction(r,p,b){
+ check(!p.dead&&!p.watch)
+ const q=live(r).find(y=>y.id===b.x)
+ check(q&&((p.role==='마피아'&&q.role!=='마피아')||p.role==='의사'||(p.role==='경찰'&&q!==p)))
+ if(b.op==='signal'){
+  check(p.role==='마피아'&&gang(r).length>1)
+  check(r.v[p.id]===q.id,'먼저 대상을 골라 주세요')
+  r.signals??={}
+  const previous=r.signals[p.id]
+  check(!previous||now()-previous.at>=2000,'추천은 2초에 한 번 보낼 수 있어요')
+  r.signals[p.id]={target:q.id,at:now()}
+  return
+ }
+ check(b.op==='play')
+ // Each player has one replaceable action, resolved only at the deadline.
+ if(r.signals?.[p.id]&&r.v[p.id]!==q.id)r.signals[p.id].target=null
+ r.v[p.id]=q.id
+}
+function privateNight(r,p){
+ const data={selected:r.v[p.id]||null}
+ if(p.role==='마피아'){
+  const team=gang(r)
+  data.votes=team.map(q=>({from:q.id,target:r.v[q.id]||null}))
+  data.pings=team.flatMap(q=>{
+   const ping=r.signals?.[q.id]
+   if(!ping||now()-ping.at>=6000||ping.target!==r.v[q.id])return []
+   return [{from:q.id,target:ping.target,at:ping.at}]
+  }).sort((a,b)=>b.at-a.at)
+ }
+ return data
+}
 function verdict(r){
  let m=gang(r).length
  if(m&&2*m<live(r).length&&r.day<12)return false
@@ -264,6 +296,7 @@ function act(r,p,b){
  check(host&&['vote','review'].includes(s)&&!r.defer)
  r.tie=null;r.defer=true;r.ballots={};phase(r,'talk',r.time);return
  }
+ if(s==='night')return nightAction(r,p,b)
  check(b.op==='play')
  check(!p.dead&&!Object.hasOwn(r.v,p.id))
  let q=a.find(y=>y.id===x)
@@ -276,7 +309,6 @@ function act(r,p,b){
  case 'quip':case 'mind':check(typeof x==='string'&&x.trim()&&x.length<=(s==='quip'?65:16),'답변을 확인해 주세요');x=x.trim();break
  case 'judge':check(d.cards.some(c=>c.key===x)&&r.authors[x]!==p.id);break
  case 'hint':check(d.order[d.turn]===p.id);return advance(r)
- case 'night':check(q&&((p.role==='마피아'&&q.role!=='마피아')||p.role==='의사'||(p.role==='경찰'&&q!==p)));break
  case 'vote':check(q&&q!==p&&(!r.tie||r.tie.includes(x)));break
  case 'guess':check(p.role==='라이어'&&typeof x==='string');x=x.replace(/\s/g,'');break
  case 'minor':check([0,1].includes(x));break
@@ -306,6 +338,7 @@ function act(r,p,b){
 }
 function view(r,p){
  let s=r.phase,over=s==='result',d={...r.d}
+ if(s==='night'&&!p.watch&&!p.dead)d.night=privateNight(r,p)
  if(s==='show')d.tiles=r.tiles
  if(s==='memory')d.count=r.tiles.length
  if(!over&&s!=='lobby'&&r.game==='liar'&&p.role==='시민')d.word=r.word
@@ -359,7 +392,7 @@ window.partyLink=(()=>{
  let room=rooms.values().next().value
  if(room&&owner){
  if(room.phase==='result')sessionStorage.removeItem('popHost')
- else sessionStorage.popHost=JSON.stringify(room)
+ else sessionStorage.popHost=JSON.stringify({...room,signals:undefined})
  }
  }catch{}}
  const message='방 번호나 방장 연결을 확인하세요. 다른 와이파이나 모바일 데이터로도 시도해 보세요.'

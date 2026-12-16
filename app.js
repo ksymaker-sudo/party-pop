@@ -102,12 +102,13 @@ function update(j,idx){
  if(['result','ready','role','lobby'].includes(j.s)&&modal.open)modal.close()
  }
  until=performance.now()+(j.left||0)
- let key=JSON.stringify({...j,d:j.s==='vote'?{...j.d,count:0}:j.d,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
+ let key=JSON.stringify({...j,d:j.s==='vote'?{...j.d,count:0}:j.s==='night'?{...j.d,night:null}:j.d,submitted:j.s==='night'?false:j.submitted,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
  let repaint=changed||key!==lastKey;lastKey=key
  state=j
  statusEl.textContent=(j.watch?'관전 ':'방 ')+j.code+' · '+j.ps.length+'명'
  if(choosing&&j.host!==j.me)choosing=false
  if(!choosing&&repaint)render()
+ else if(j.s==='night')drawNight()
  if(j.s==='vote'&&$('#votes'))$('#votes').textContent=j.d.count
  if(streams.includes(j.s)&&!choosing)liveBars()
  ticker()
@@ -120,6 +121,7 @@ function update(j,idx){
 }
 function ticker(){
  if(!state||state.left===null)return
+ if(state.s==='night'&&$('#ping')&&(performance.now()>=local.pingUntil||performance.now()>=until))$('#ping').hidden=true
  if(sensorGames.includes(state.s)&&!state.watch)beatFrame()
  let t=Math.ceil(Math.max(0,until-performance.now())/1000),time=$('#time')
  if(time)time.textContent=t+'초'
@@ -134,7 +136,7 @@ async function poll(){
  let idx=++serial
  try{update(await call({op:'get'}),idx)}
  catch{if(current<idx){offline=true;statusEl.textContent='재연결 중…';if(!state)main.innerHTML=btn('연결 취소 · 홈으로','reset()')}}
- finally{fetching=false;setTimeout(poll,['ready','wait','count','react','bomb','show','closing',...streams].includes(state?.s)?105:430)}
+ finally{fetching=false;setTimeout(poll,state?.s==='night'?180:['ready','wait','count','react','bomb','show','closing',...streams].includes(state?.s)?105:430)}
 }
 async function send(op,x,opts={}){
  if(busy||!session)return
@@ -145,7 +147,14 @@ async function send(op,x,opts={}){
  if(op==='leave')return reset(!j.watch&&!['lobby','result'].includes(j.s))
  update(j,idx)
  }catch(e){warn(e.message);if(op==='leave'){exitPending=false;offline=true;poll()}}
- finally{busy=false;if(exitPending&&op!=='leave')send('leave')}
+ finally{
+  busy=false
+  if(exitPending&&op!=='leave')send('leave')
+  else if(state?.s==='night'&&local.pendingTarget){
+   const target=local.pendingTarget;delete local.pendingTarget
+   if(local.open)chooseAtNight(target)
+  }
+ }
 }
 const play=x=>send('play',x)
 let uploading=false
@@ -209,6 +218,101 @@ function invite(){
 }
 function tiles(shown,selected=[]){return `<div class="tiles">${Array.from({length:16},(_,i)=>btn('',`tile(${i})`,(shown||selected).includes(i)?'on':'',!!shown)).join('')}</div>`}
 function tile(i){let a=local.arr;if(a.includes(i))a.splice(a.indexOf(i),1);else if(a.length<state.d.count)a.push(i);render()}
+const glyphs=['☾','★','◆','♥']
+function newCipher(){
+ local.cipher=Array.from({length:4},()=>Math.floor(Math.random()*4))
+ local.filled=0
+}
+function touchGlyph(i){
+ if(state.s!=='night'||!local.open||!local.cipher||performance.now()>=until)return
+ let right=local.cipher[local.filled]===i
+ local.filled=right?local.filled+1:0
+ if(local.filled===4){local.solved=(local.solved||0)+1;newCipher()}
+ let el=$('#glyph'+i)
+ el?.animate?.([{background:right?'#bdec86':'#ffb1a0',transform:'scale(.88)'},{transform:'scale(1)'}],{duration:230})
+ drawCipher()
+}
+function drawCipher(){
+ if(!$('#glyphs'))return
+ $('#glyphs').innerHTML=local.cipher.map((x,i)=>`<b class="${i<local.filled?'lit':i===local.filled?'next':''}">${glyphs[x]}</b>`).join('')
+ $('#solved').textContent=(local.solved||0)+'회 성공'
+}
+function nightPanel(mine,live){
+ if(!local.open)return '<h2>달빛 암호</h2><p>다 같이 화면을 열고 암호를 풀어요.<br>밤이 끝날 때까지 소리 없이 진행해요.</p>'+btn('내 밤 화면 열기','reveal()','primary wide')
+ if(!local.cipher)newCipher()
+ const team=state.d.night?.votes,crew=team?.length>1,role=mine.role
+ const hint=({시민:'의심 가는 사람을 찍어 보세요. 나만 보는 연습이에요.',경찰:'조사할 사람을 골라요. 아침에 내 역할에서 결과를 확인하세요.',의사:'보호할 사람을 골라요. 본인도 선택할 수 있어요.',마피아:crew?'동료의 표가 바로 보여요. 동률이면 무작위로 정해요.':'오늘 밤 지목할 사람을 고르세요.'})[role]
+ const targets=live.filter(p=>role==='의사'||p.id!==mine.id&&!(role==='마피아'&&p.role==='마피아'))
+ return `<section class="moon">
+ <div class="row"><b>☾ ${state.day}일 밤 · ${role}</b><small>마감 전 변경 가능</small></div>
+ <div class="cipher">
+ <div class="row"><small>순서대로 누르기 · 연습용</small><small id="solved"></small></div>
+ <div id="glyphs"></div>
+ <div class="keys">${glyphs.map((x,i)=>`<button id="glyph${i}" onclick="touchGlyph(${i})">${x}</button>`).join('')}</div>
+ </div>
+ <p>${hint}</p>
+ ${crew?'<div id="crew"></div>':''}
+ <div id="nightStatus" role="status"></div>
+ ${crew?'<button type="button" id="recommend" class="primary wide" onclick="recommend()">이 사람 추천!</button>':''}
+ <div class="nightGrid">${targets.map(p=>`<button id="pick${p.id}" onclick="chooseAtNight('${p.id}')"><span>${esc(p.name)}</span><small></small></button>`).join('')}</div>
+ <div class="signal" id="ping" role="status" hidden><span></span><button onclick="followPing()">같이 지목</button><button onclick="hidePing()" aria-label="추천 닫기">×</button></div>
+ </section>`
+}
+function chooseAtNight(target){
+ if(state.s!=='night'||!local.open||performance.now()>=until)return
+ if(state.ps.find(p=>p.id===state.me)?.role==='시민'){
+ local.suspect=target
+ drawNight()
+ return
+ }
+ if(busy){local.pendingTarget=target;return}
+ send('play',target)
+}
+function recommend(){
+ const target=state.d.night?.selected
+ if(state.s!=='night'||!local.open||!target||busy)return
+ send('signal',target)
+}
+function hidePing(){
+ if(local.ping)local.dismissed=local.ping.at
+ drawNight()
+}
+function followPing(){
+ if(state.s==='night'&&local.ping&&performance.now()<local.pingUntil)chooseAtNight(local.ping.target)
+}
+function drawNight(){
+ if(state.s!=='night'||!local.open||!$('#nightStatus'))return
+ const data=state.d.night
+ if(!data)return
+ const mine=state.ps.find(p=>p.id===state.me)
+ const name=id=>state.ps.find(p=>p.id===id)?.name||'미정'
+ const selected=mine.role==='시민'?local.suspect:data.selected
+ const label=({시민:'내 추리',경찰:'조사',의사:'보호',마피아:'내 지목'})[mine.role]
+ const votes=data.votes||[]
+ $('#nightStatus').textContent=label+' · '+(selected?name(selected):'아래에서 선택')
+ if($('#crew')){
+ const desc=votes.map(v=>`${v.from===state.me?'나':name(v.from)} → ${name(v.target)}`).join('   /   ')
+ if($('#crew').textContent!==desc)$('#crew').textContent=desc
+ let own=data.pings.find(v=>v.from===state.me)
+ $('#recommend').disabled=!selected
+ $('#recommend').textContent=!selected?'대상을 고른 뒤 추천하세요':own?'✓ 추천 보냄 · '+name(selected):name(selected)+' · 이 사람 추천!'
+ if(own)$('#recommend').disabled=true
+ }
+ for(let p of state.ps){
+ let el=$('#pick'+p.id);if(!el)continue
+ const count=votes.filter(v=>v.target===p.id).length
+ el.setAttribute('aria-pressed',String(selected===p.id))
+ el.querySelector('small').textContent=(selected===p.id?'✓ ':'')+(count?count+'표':'')
+ }
+ let ping=data.pings?.find(v=>v.from!==state.me&&v.target!==selected&&v.at>(local.dismissed||0))
+ let popup=$('#ping')
+ if(ping&&local.ping?.at!==ping.at){
+ local.pingUntil=performance.now()+6000
+ }
+ if(ping)popup.querySelector('span').textContent=`${name(ping.from)}의 추천 · ${name(ping.target)}!`
+ local.ping=ping
+ popup.hidden=!ping||performance.now()>=local.pingUntil||document.hidden
+}
 function reveal(){local.open=!local.open;render()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&local.open)reveal()})
 function render(){
@@ -229,6 +333,7 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  return
  }
  let secret=mine.role?btn(local.open?'역할 가리기':'내 역할 보기','reveal()','dark')+(local.open?`<div class="secret"><b>${mine.role} ${d.word||''}</b><br>${mine.role==='마피아'?'동료 · '+(ps.filter(p=>p.role==='마피아'&&p.id!==me).map(p=>esc(p.name)).join(', ')||'없음'):esc(mine.note||'')}</div>`:''):''
+ if(s==='night')secret=local.open?btn('밤 화면 가리기','reveal()','quiet'):''
  let choices=a=>`<div class="choices">${a.map(p=>btn(esc(p.name),`play('${p.id}')`)).join('')}</div>`
  let title=t=>`<h2>${t}</h2>`, content=()=>{
  if(s==='recap')return title('이번 결과')+d.recap.map(t=>'<p>'+esc(t)+'</p>').join('')
@@ -241,6 +346,7 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  if(s==='ready'||s==='count')return '<div id="count" class="big"></div>'+g[4]
  return title(({role:'역할 확인 중',night:'밤이 되었습니다',talk:'자유 토론',vote:'투표 중',dusk:'해가 지고 있어요',guess:'최종 추측',show:'위치 기억 중'})[s]||d.question||g[0])+(streams.includes(s)?'실시간 순위':'관전 중 · '+(d.count!==undefined&&s!=='vote'?d.count+'명 제출':'진행 중'))
  }
+ if(s==='night'&&!mine.dead)return nightPanel(mine,live)
  if(submitted)return title('제출 완료')+'다른 친구들을 기다리고 있어요'
  if(mine.dead)return title('관전 중')+'이번 판에서는 탈락했어요'
  switch(s){
@@ -249,7 +355,6 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  case 'talk':return title('자유 토론')+'누가 수상한가요? 함께 이야기하세요.'
  case 'vote':return title(tie?'동점자 재투표':'의심되는 사람을 골라요')+'동점이 반복되면 아무도 추방되지 않아요.'+choices(live.filter(p=>p.id!==me&&(!tie||tie.includes(p.id))))
  case 'guess':return title('라이어의 마지막 기회')+(mine.role==='라이어'?`<input id="guess" maxlength="24" value="${esc(local.draft)}" oninput="local.draft=this.value" placeholder="제시어 입력">${btn('정답 제출',`play($('#guess').value)`)}`:'제시어를 추측하고 있어요')
- case 'night':return title(day+'일 차 밤')+(local.open&&mine.role!=='시민'?({마피아:'대상 선택 · 최다 득표, 동률은 무작위',의사:'보호할 사람 선택',경찰:'조사할 사람 선택'}[mine.role]+choices(live.filter(p=>mine.role==='의사'||mine.role==='경찰'&&p.id!==me||mine.role==='마피아'&&p.role!=='마피아'))):'각자 휴대폰을 보세요. 역할을 열면 행동할 수 있어요.')
  case 'dusk':return title('해가 지고 있어요')
  case 'count':case 'ready':return '<div id="count" class="big"></div>'+(d.goal?title(d.goal+'초에 멈추세요'):g[4])
  case 'bomb':return title(find(d.holder)+' 💣')+(d.holder===me?'빨리 보내세요!'+choices(ps.filter(p=>p.id!==me&&p.id!==d.prev)):'폭탄 이동 중…')
@@ -286,6 +391,7 @@ function extras(){
  }
  let clock=state.left!==null&&!['clock','sync'].includes(s)?'<b id="time">'+Math.ceil(state.left/1000)+'초</b>':s==='talk'?'무제한':''
  main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${secret}${content()??extras()??''}${s==='vote'?`<p><b id="votes">${d.count}</b> / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
+ if(s==='night'&&local.open){drawCipher();drawNight()}
 }
 if(session&&window.partyLink&&sessionStorage.finishedRoom===session.code&&!sessionStorage.popHost){
  session=null;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('finishedRoom')

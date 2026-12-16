@@ -55,7 +55,7 @@ function musicLoop(){
 }
 document.addEventListener('pointerdown',unlock,{passive:true})
 document.addEventListener('keydown',unlock)
-document.addEventListener('click',e=>{if(e.target.closest('button:not(.pad)'))fx('click')})
+document.addEventListener('click',e=>{if(state?.s!=='night'&&e.target.closest('button:not(.pad)'))fx('click')})
 paintAudio()
 function burst(el,count=12){
  if(!el||matchMedia('(prefers-reduced-motion: reduce)').matches)return
