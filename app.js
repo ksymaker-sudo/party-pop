@@ -300,7 +300,7 @@ function render(){
 let settings=(k,arr,val)=>`<select ${admin?'':'disabled'} onchange="send('set',null,{game:state.game,cat:this.value})">${arr.map(a=>`<option value="${a}" ${val===a?'selected':''}>${a||'주제 랜덤'}</option>`).join('')}</select>`
  let social=game==='liar'||game==='mafia'
  let guide=social?'<p>전 단계 시간 제한 없음 · 전원 투표 시 자동 개표</p>':''
- if(game==='mafia')guide+=`<section class="voice"><b>🎙 여성 사회자</b><p>방장 폰 한 대에서만 안내가 나와요. 화면을 켜 두고 미디어 음량을 확인하세요.</p>${admin?btn('여성 사회자 미리 듣기','retryVoice()','dark')+'<p id="narratorState"></p>':''}</section>`
+ if(game==='mafia')guide+=`<section class="voice"><b>🎙 여성 사회자</b><p>방장 폰 한 대에서만 안내가 나와요. 화면을 켜 두고 미디어 음량을 확인하세요.</p>${admin?btn('여성 사회자 미리 듣기','retryVoice()','dark')+'<div id="nameControls">'+nameControls()+'</div><p id="narratorState" aria-live="polite">'+esc(voiceStatus)+'</p>':''}</section>`
 let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=btn('나가기','leavePrompt()','quiet'),disabled=odd||n<g[2]
  let modeControls=()=>`<p id="mode">${motionText()}</p>${btn(mode==='swipe'?(window.isSecureContext?(game==='fizz'?'움직임 연결':'기울기 연결'):'화면 회전 사용'):'터치만 사용','sensor()','dark','checking'===mode).replace('<button','<button id="sensor"')}<p><small>두 손으로 잡고 작게 움직이세요. 크게 휘두르지 마세요.</small></p>`
  let teams=()=>`<h3>짝꿍 정하기</h3>${d.teams.map(([a,b],i)=>`<div class="team"><b>${i+1}팀　${find(a)}</b> ♥ ${admin?`<select onchange="send('pair',['${a}',this.value])">${!b?'<option>짝 대기</option>':''}${ps.filter(p=>p.id!==a).map(p=>`<option value="${p.id}" ${p.id===b?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`:find(b)||'짝 대기'}</div>`).join('')}`
@@ -379,6 +379,70 @@ function extras(){
  if(s==='night'&&local.open){drawNight()}
 }
 const clips={"demo":[0,6.892125,"안녕하세요. 오늘 마피아 게임의 사회자입니다. 제 목소리가 잘 들리시나요?"],"role":[6.892125,12.24425,"지금부터 마피아 게임을 시작하겠습니다. 각자 휴대폰에서 자신의 역할과 번호를 확인해 주세요. 확인이 끝나면, 화면의 확인 버튼을 눌러 주세요."],"night":[19.136375,3.57975,"밤이 되었습니다. 모두 눈을 감아 주세요."],"mafia":[22.716125,7.5636875,"마피아만 눈을 떠 주세요. 오늘 밤 지목할 사람을 고른 뒤, 각자 확정 버튼을 눌러 주세요."],"closeM":[30.2798125,2.0026875,"마피아는 눈을 감아 주세요."],"doctor":[32.2825,7.1756875,"의사만 눈을 떠 주세요. 오늘 밤 보호할 한 사람을 고르고, 확정 버튼을 눌러 주세요."],"closeD":[39.4581875,1.86175,"의사는 눈을 감아 주세요."],"cop":[41.3199375,7.58325,"경찰만 눈을 떠 주세요. 조사할 사람을 고르고 확정한 뒤, 화면에서 결과를 확인해 주세요."],"closeP":[48.9031875,1.93525,"경찰은 눈을 감아 주세요."],"morning":[50.8384375,4.06575,"아침이 밝았습니다. 이제 모두 눈을 떠 주세요."],"safe":[54.9041875,3.0115,"지난밤에는 아무도 탈락하지 않았습니다."],"out":[57.9156875,1.1855625,"탈락했습니다."],"ban":[59.10125,1.2096875,"추방됐습니다."],"talk":[60.3109375,7.0334375,"지금부터 자유롭게 토론해 주세요. 이야기가 끝나면 방장이 투표하기 버튼을 눌러 주세요."],"defer":[67.344375,7.8390625,"투표를 잠시 미루겠습니다. 조금 더 이야기해 보세요. 준비가 되면 다시 투표해 주세요."],"vote":[75.1834375,7.5138125,"마피아 투표 시간입니다. 살아남은 분들은 마피아로 의심되는 사람을 한 명씩 선택해 주세요."],"tie":[82.69725,7.43625,"가장 많은 표를 받은 사람이 두 명 이상입니다. 동점자 중 한 명에게 다시 투표해 주세요."],"noBan":[90.1335,5.42925,"다시 동점입니다. 오늘은 아무도 추방하지 않고 넘어가겠습니다."],"tally":[95.56275,4.0488125,"투표가 끝났습니다. 결과를 발표하겠습니다."],"town":[99.6115625,6.9499375,"마피아를 모두 찾아냈습니다. 시민 팀의 승리입니다! 모두 수고하셨습니다."],"mob":[106.5615,7.1449375,"마피아가 마을을 장악했습니다. 마피아 팀의 승리입니다! 모두 수고하셨습니다."],"n1":[113.7064375,1.3733125,"일 번 참가자가"],"n2":[115.07975,1.37175,"이 번 참가자가"],"n3":[116.4515,1.458875,"삼 번 참가자가"],"n4":[117.910375,1.41375,"사 번 참가자가"],"n5":[119.324125,1.3975625,"오 번 참가자가"],"n6":[120.7216875,1.4488125,"육 번 참가자가"],"n7":[122.1705,1.425125,"칠 번 참가자가"],"n8":[123.595625,1.404875,"팔 번 참가자가"],"n9":[125.0005,1.341,"구 번 참가자가"],"n10":[126.3415,1.4194375,"십 번 참가자가"],"n11":[127.7609375,1.570375,"십일 번 참가자가"],"n12":[129.3313125,1.526375,"십이 번 참가자가"]}
+let stopName,preferredVoice=''
+function koreanVoices(){
+ try{
+  const priority=v=>/heami|혜미|yuna|유나|sunhi|선희|female|여성|여자|seoyeon|서연|sora|소라/i.test(v.name)?2:v.default?1:0
+  return window.speechSynthesis.getVoices().filter(v=>v.localService===true&&/^ko(?:[-_]|$)/i.test(v.lang))
+   .sort((a,b)=>priority(b)-priority(a))
+ }catch{return []}
+}
+function nameControls(){
+ const voices=koreanVoices()
+ const select=voices.length>1?`<select aria-label="닉네임 발표 목소리" onchange="preferredVoice=this.value">${voices.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===preferredVoice?'selected':''}>${esc(v.name)}</option>`).join('')}</select>`:''
+ return `${select}${btn('내 닉네임 미리 듣기','previewName()','dark')}<p><small>${voices.length?'탈락·추방은 방장 기기의 한국어 음성으로 닉네임을 읽어요.':'한국어 음성을 찾지 못하면 번호로 안내하고 닉네임은 자막으로 보여요.'}</small></p>`
+}
+function warmVoices(){
+ try{window.speechSynthesis?.addEventListener('voiceschanged',()=>{
+  if($('#nameControls'))$('#nameControls').innerHTML=nameControls()
+ })}catch{}
+}
+warmVoices()
+function nameLine(name,action){
+ if(action==='out')return `${name} 님이 탈락했습니다.`
+ if(action==='ban')return `${name} 님이 투표로 추방됐습니다.`
+ return `${name} 님, 마피아 게임에 오신 걸 환영합니다.`
+}
+function isSeat(id){return /^n\d+$/.test(id)}
+function announcement(ids,name){
+ const words=[]
+ for(let i=0;i<ids.length;i++){
+  if(name&&isSeat(ids[i])&&['out','ban'].includes(ids[i+1]))words.push(nameLine(name,ids[++i]))
+  else words.push(clips[ids[i]][2])
+ }
+ return words.join(' ')
+}
+function sayName(name,action,complete){
+ const voices=koreanVoices(),voice=voices.find(v=>v.voiceURI===preferredVoice)||voices[0]
+ const spoken=name.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+ if(!voice||!spoken||!window.SpeechSynthesisUtterance){complete(false);return}
+ const synth=window.speechSynthesis
+ let timer,utterance,finished=false
+ function finish(ok,abort=false){
+  if(finished)return
+  finished=true;clearTimeout(timer);stopName=null
+  if(utterance)utterance.onend=utterance.onerror=null
+  if(abort)try{synth.cancel()}catch{}
+  if(ok!==null)complete(ok,voice.name)
+ }
+ try{
+  utterance=new window.SpeechSynthesisUtterance(nameLine(spoken,action))
+  utterance.voice=voice;utterance.lang=voice.lang
+  utterance.onend=()=>finish(true)
+  utterance.onerror=()=>finish(false)
+  stopName=()=>finish(null,true)
+  // If the platform drops both events, release only the audio queue.
+  timer=setTimeout(()=>finish(false,true),14000)
+  synth.speak(utterance)
+ }catch{finish(false)}
+}
+function previewName(){
+ if(state?.s!=='lobby'||state.game!=='mafia'||state.me!==state.host)return
+ silence()
+ const name=state.ps.find(p=>p.id===state.me).name
+ statusVoice(nameLine(name))
+ sayName(name,'demo',(ok,voice)=>statusVoice(ok?`닉네임 안내 가능 · ${voice}`:'읽을 수 없는 닉네임이거나 한국어 음성이 없어 번호로 안내해요.'))
+}
 let audioPromise,source,voiceRun=0,voiceKey='',voiceStatus=''
 function loadHost(){
  if(!ac)return Promise.reject(Error('audio unavailable'))
@@ -390,6 +454,7 @@ function loadHost(){
 }
 function silence(){
  voiceRun++
+ stopName?.()
  if(source){source.onended=null;try{source.stop()}catch{}source=null}
  voiceStatus=''
 }
@@ -405,7 +470,7 @@ function retryVoice(){
 }
 async function playVoice(ids,release){
  silence()
- const generation=voiceRun,seq=state.seq
+ const generation=voiceRun,seq=state.seq,name=state.d.cueName
  const valid=()=>generation===voiceRun&&state?.seq===seq&&state.host===state.me&&!exitPending
  try{
  statusVoice('음성 준비 중…')
@@ -415,19 +480,29 @@ async function playVoice(ids,release){
  if(!valid())return
  if(ac.state!=='running')throw Error()
  let next=0
- function speak(){
+ function speak(skipName=false){
  if(!valid())return
  if(next===ids.length){
  source=null;statusVoice('안내 완료')
  if(release&&state.d.speaking)send('spoken')
  return
  }
+ if(!skipName&&name&&isSeat(ids[next])&&['out','ban'].includes(ids[next+1])){
+  statusVoice(nameLine(name,ids[next+1]))
+  source=null
+  sayName(name,ids[next+1],ok=>{
+   if(!valid())return
+   if(ok)next+=2
+   speak(!ok)
+  })
+  return
+ }
  let key=ids[next++],[offset,duration,text]=clips[key]
  statusVoice(text)
  let item=source=ac.createBufferSource()
  item.buffer=buffer;item.playbackRate.value=1.04
  item.connect(ac.destination)
- item.onended=speak
+ item.onended=()=>speak()
  const gap=next===1?0:/^n\d/.test(ids[next-2])?.025:['night','closeM','closeD','closeP'].includes(ids[next-2])?.9:.28
  item.start(ac.currentTime+gap,offset,duration)
  }
@@ -449,7 +524,7 @@ function hostControls(){
  return btn('안내 다시 듣기','retryVoice()','quiet')+(state.d.speaking?btn('자막으로 진행',`if(confirm('음성을 멈추고 이 단계의 입력을 열까요?')){silence();send('spoken')}`,'quiet'):'')
 }
 function speechPanel(){
- return `<section class="voice"><small>🎙 여성 사회자 · ${state.host===state.me?'이 기기에서 재생':'방장 기기에서 재생'}</small><h3 id="narratorState">${esc(voiceStatus||'사회자 안내 중')}</h3><p>${state.d.cue.map(k=>clips[k][2]).join(' ')}</p><div class="wrap">${hostControls()}</div></section>`
+ return `<section class="voice"><small>🎙 여성 사회자 · ${state.host===state.me?'이 기기에서 재생':'방장 기기에서 재생'}</small><h3 id="narratorState">${esc(voiceStatus||'사회자 안내 중')}</h3><p>${esc(announcement(state.d.cue,state.d.cueName))}</p><div class="wrap">${hostControls()}</div></section>`
 }
 if(session&&window.partyLink&&sessionStorage.finishedRoom===session.code&&!sessionStorage.popHost){
  session=null;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('finishedRoom')

@@ -82,7 +82,7 @@ function actionScore(g,d,x){
  return score
 }
 function phase(r,s,t){
- delete r.signals;delete r.locks;delete r.cue;delete r.speaking
+ delete r.signals;delete r.locks;delete r.cue;delete r.cueName;delete r.speaking
  r.phase=s;r.seq++;r.end=t?now()+t*1000:0;r.v={}
  if(streams.includes(s))r.cut=r.end
 }
@@ -142,7 +142,12 @@ function start(r){
  }
  phase(r,'role',0);if(r.game==='mafia')announce(r,['role'])
 }
-function announce(r,lines){r.cue=lines;r.speaking=true}
+function announce(r,lines){
+ r.cue=lines;r.speaking=true
+ // Keep the nickname stable when someone leaves during the results.
+ const seat=lines.find(k=>/^n\d+$/.test(k))
+ if(seat)r.cueName=r.ps[Number(seat.slice(1))-1]?.name
+}
 function numbered(r,p){return 'n'+(r.ps.indexOf(p)+1)}
 function night(r,intro=[]){
  r.day++;r.moves={}
@@ -367,7 +372,7 @@ function view(r,p){
   d.turnRole=r.turn
   if(!p.watch&&!p.dead&&p.role===r.turn&&!r.speaking)d.night=privateNight(r,p)
  }
- if(r.cue){d.cue=r.cue;d.speaking=!!r.speaking}
+ if(r.cue){d.cue=r.cue;d.cueName=r.cueName;d.speaking=!!r.speaking}
  if(s==='role')d.checked=keys(r.v).length
  if(s==='show')d.tiles=r.tiles
  if(s==='memory')d.count=r.tiles.length
