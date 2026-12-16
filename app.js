@@ -29,7 +29,7 @@ const order=['quip','taste','slash','mafia','fizz','shoe','tower','liar','balanc
 function home(){
  main.className=''
  main.innerHTML=`${!choosing&&sessionStorage.resumeRoom?btn('이전 게임 복귀','resume()','primary wide'):''}<div class="hero box"><div><h1>${choosing?'다음 게임은?':'오늘 뭐 할까?'}</h1><p>${choosing?'현재 멤버와 함께할 게임을 골라요.':'친구와 한 판, 짝꿍과 한 팀. 20가지 게임을 골라 보세요.'}</p></div>${choosing?btn('대기실 복귀','choosing=false;render()'):`<form id="join"><input name="code" inputmode="numeric" placeholder="방 코드 5자리" pattern="[0-9]{5}" maxlength="5" required><button class="primary">참여·관전 ↗</button></form>`}</div><div class="filters">${['전체','예능','커플·짝꿍','모션','심리전','피지컬','운','두뇌','감각','순발력'].map(t=>btn(t,`filter='${t}';home()`,filter===t?'dark':'')).join('')}</div><div class="grid">${order.map(k=>[k,games[k],Object.keys(games).indexOf(k)]).map(([k,[name,cat,min,desc],i])=>filter==='전체'||cat===filter?`<button class="card" onclick="choose('${k}')">${art(i)}<div class="desc"><small>${cat}</small><div class="row"><b>${name}</b><span>↗</span></div><p>${desc}</p></div></button>`:'').join('')}</div>`
- if(window.partyLink&& !choosing)$('.hero p').textContent='20가지 게임 · 방장 화면을 켜 두세요. 인터넷으로 기기끼리 연결해요.'
+ if(window.partyLink&& !choosing)$('.hero p').textContent='20가지 게임 · 방장 화면을 켜 두세요. 방을 닫으면 기록이 사라져요.'
  if(!choosing)$('#join').onsubmit=e=>{e.preventDefault();enter('',e.target.elements.code.value)}
 }
 function choose(k){if(!choosing)return enter(k);choosing=false;send('set',null,{game:k,time:state.time,cat:state.cat})}
@@ -69,7 +69,7 @@ window.addEventListener('beforeunload',e=>{
 function reset(park=false){
  if(window.partyLink?.isHost())sessionStorage.removeItem('popHost')
  if(park)sessionStorage.resumeRoom=JSON.stringify(session)
- session=null;state=null;epoch++;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('gameInput');history.replaceState(null,'',location.pathname);location.reload()
+ session=null;state=null;epoch++;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('finishedRoom');sessionStorage.removeItem('gameInput');history.replaceState(null,'',location.pathname);location.reload()
 }
 function resume(){
  session=JSON.parse(sessionStorage.resumeRoom);sessionStorage.removeItem('resumeRoom')
@@ -78,6 +78,10 @@ function resume(){
 function update(j,idx){
  if(!session||exitPending||idx<current||state&&j.seq<state.seq)return
  current=idx;offline=false
+ if(window.partyLink?.isHost()){
+ if(j.s==='result')sessionStorage.finishedRoom=j.code
+ else sessionStorage.removeItem('finishedRoom')
+ }
  if(j.expired)return reset()
  if(state?.game!==j.game){modeSet('swipe');origin=null}
  let changed=!state||j.seq!==state.seq
@@ -98,12 +102,13 @@ function update(j,idx){
  if(['result','ready','role','lobby'].includes(j.s)&&modal.open)modal.close()
  }
  until=performance.now()+(j.left||0)
- let key=JSON.stringify({...j,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
+ let key=JSON.stringify({...j,d:j.s==='vote'?{...j.d,count:0}:j.d,left:0,answered:0,ps:j.ps.map(p=>({...p,score:streams.includes(j.s)?0:p.score}))})
  let repaint=changed||key!==lastKey;lastKey=key
  state=j
  statusEl.textContent=(j.watch?'관전 ':'방 ')+j.code+' · '+j.ps.length+'명'
  if(choosing&&j.host!==j.me)choosing=false
  if(!choosing&&repaint)render()
+ if(j.s==='vote'&&$('#votes'))$('#votes').textContent=j.d.count
  if(streams.includes(j.s)&&!choosing)liveBars()
  ticker()
  if(changed){
@@ -220,7 +225,7 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  }
  if(over){
  let list=arr=>`<div class="rank">${arr.map((p,i)=>`<div class="${p.rank===1?'winner':''}" style="--i:${i}"><b>${p.rank===null?'—':p.rank+'위'}</b><b>${esc(p.name)}</b><span>${esc(p.detail)}</span></div>`).join('')}</div>`
- main.innerHTML=`<div class="box result"><div class="row"><b>ROUND ${round} · ${g[0]}</b>${exit}</div><h2>${esc(d.title)}</h2>${d.word?'제시어 · '+d.word:''}${game==='memory'?tiles(d.tiles):''}${game==='clock'?`목표 ${d.goal}초`:''}</div><div class="box"><h3>${paired?'이번 판 팀 순위':'이번 판 순위'}</h3>${list(d.ranks)}${admin?btn('한 판 더',`send('start')`,'primary wide',disabled)+btn('대기실 · 게임 변경',`send('stop')`,'wide'):'방장이 다음 판을 준비 중이에요'}<hr><h3>방 누적 순위 · 승리 횟수</h3>${list(d.board)}${log.length?'<hr>'+log.map(l=>`<p>${esc(l)}</p>`).join(''):''}</div>`
+ main.innerHTML=`<div class="box result"><div class="row"><b>ROUND ${round} · ${g[0]}</b>${exit}</div><h2>${esc(d.title)}</h2>${d.word?'제시어 · '+d.word:''}${game==='memory'?tiles(d.tiles):''}${game==='clock'?`목표 ${d.goal}초`:''}</div><div class="box"><h3>${paired?'이번 판 팀 순위':'이번 판 순위'}</h3>${list(d.ranks)}${admin?btn('한 판 더',`send('start')`,'primary wide',disabled)+btn('대기실 · 게임 변경',`send('stop')`,'wide'):'방장이 다음 판을 준비 중이에요'}<hr><h3>방 누적 순위 · 승리 횟수</h3>${list(d.board)}<small>5분 뒤 대기실로 돌아가요. 방을 닫으면 기록이 사라져요.</small>${log.length?'<hr>'+log.map(l=>`<p>${esc(l)}</p>`).join(''):''}</div>`
  return
  }
  let secret=mine.role?btn(local.open?'역할 가리기':'내 역할 보기','reveal()','dark')+(local.open?`<div class="secret"><b>${mine.role} ${d.word||''}</b><br>${mine.role==='마피아'?'동료 · '+(ps.filter(p=>p.role==='마피아'&&p.id!==me).map(p=>esc(p.name)).join(', ')||'없음'):esc(mine.note||'')}</div>`:''):''
@@ -234,7 +239,7 @@ let {watch,watchers}=state,paired=duo.includes(game),odd=paired&&n%2!==0,exit=bt
  if(s==='bomb')return title(find(d.holder)+' 💣')
  if(s==='hint')return title(find(d.order[d.turn])+'님의 힌트')
  if(s==='ready'||s==='count')return '<div id="count" class="big"></div>'+g[4]
- return title(({role:'역할 확인 중',night:'밤이 되었습니다',talk:'자유 토론',vote:'투표 중',dusk:'해가 지고 있어요',guess:'최종 추측',show:'위치 기억 중'})[s]||d.question||g[0])+(streams.includes(s)?'실시간 순위':'관전 중 · '+(d.count!==undefined?d.count+'명 제출':''))
+ return title(({role:'역할 확인 중',night:'밤이 되었습니다',talk:'자유 토론',vote:'투표 중',dusk:'해가 지고 있어요',guess:'최종 추측',show:'위치 기억 중'})[s]||d.question||g[0])+(streams.includes(s)?'실시간 순위':'관전 중 · '+(d.count!==undefined&&s!=='vote'?d.count+'명 제출':'진행 중'))
  }
  if(submitted)return title('제출 완료')+'다른 친구들을 기다리고 있어요'
  if(mine.dead)return title('관전 중')+'이번 판에서는 탈락했어요'
@@ -280,7 +285,10 @@ function extras(){
  if(['hint','recap','dusk'].includes(s))controls=btn('다음 단계',`send('skip')`)
  }
  let clock=state.left!==null&&!['clock','sync'].includes(s)?'<b id="time">'+Math.ceil(state.left/1000)+'초</b>':s==='talk'?'무제한':''
- main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${secret}${content()??extras()??''}${s==='vote'?`<p>${d.count} / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
+ main.innerHTML=`<div class="box hud"><div class="row"><b>${g[0]} ${d.cat?'· '+d.cat:''}${d.step?' · '+d.step+'/'+d.total:''}</b>${clock}${exit}</div></div><div class="box arena">${secret}${content()??extras()??''}${s==='vote'?`<p><b id="votes">${d.count}</b> / ${live.length}명 투표</p>`:''}${controls?`<div class="wrap">${controls}</div>`:''}</div>${streams.includes(s)?'<div class="box bars" id="bars"></div>':log.slice(0,2).map(l=>`<p>${esc(l)}</p>`).join('')+people()}${admin?btn('판 중단',`if(confirm('이번 판을 중단하고 모두 대기실로 돌아갈까요?'))send('stop')`,'quiet'):''}`
+}
+if(session&&window.partyLink&&sessionStorage.finishedRoom===session.code&&!sessionStorage.popHost){
+ session=null;sessionStorage.removeItem('popRoom');sessionStorage.removeItem('finishedRoom')
 }
 if(session){armBack();poll()}else{
  home();let code=new URLSearchParams(location.search).get('room');if(/^\d{5}$/.test(code))enter('',code)
